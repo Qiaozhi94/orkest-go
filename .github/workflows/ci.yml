@@ -14,12 +14,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
-      DEV_ROOT: ${{ runner.temp }}/orkest-toolchain
       FLUTTER_SUPPRESS_ANALYTICS: "true"
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Set up Flutter
         run: |
+          export DEV_ROOT="$RUNNER_TEMP/orkest-toolchain"
           tooling/setup-toolchain.sh --flutter-only
           echo "$DEV_ROOT/flutter/bin" >> "$GITHUB_PATH"
       - name: Analyze
