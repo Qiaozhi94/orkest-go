@@ -1,0 +1,35 @@
+name: Android CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      DEV_ROOT: ${{ runner.temp }}/orkest-toolchain
+      FLUTTER_SUPPRESS_ANALYTICS: "true"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Set up Flutter
+        run: |
+          tooling/setup-toolchain.sh --flutter-only
+          echo "$DEV_ROOT/flutter/bin" >> "$GITHUB_PATH"
+      - name: Analyze
+        working-directory: app
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub
+      - name: Build Android APK
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+          tooling/build-apk.sh --debug -f arm64 --no-companion --no-star -- --no-pub

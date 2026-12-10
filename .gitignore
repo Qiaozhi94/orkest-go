@@ -1,0 +1,9 @@
+/relay.json
+/.env
+/.env.*
+/app/build/
+/app/.dart_tool/
+/app/android/.gradle/
+/app/android/local.properties
+/runtime/out/
+/runtime/out-tawcroot/
