@@ -59,6 +59,7 @@ import 'drawer/drawer_list.dart';
 import 'drawer/selection_bars.dart';
 import 'drawer/session_deletion.dart';
 import 'session_search_page.dart';
+import '../../orkest/features.dart';
 import 'shell_override.dart';
 
 export '../../state/drawer_view_state.dart' show SessionDay, sessionDayOf;
@@ -183,15 +184,17 @@ class SessionsDrawer extends ConsumerWidget {
                       // 模式 and 网页模式, quietly: the one solid element stays 新对话.
                       const ModeKey(),
                       const SizedBox(width: 8),
-                      const WebModeKey(tier: GlassTier.pill),
-                      const SizedBox(width: 8),
+                      if (OrkestFeatures.dshWeb) ...[
+                        const WebModeKey(tier: GlassTier.pill),
+                        const SizedBox(width: 8),
+                      ],
                       // When even the lockup's room is not enough, 新对话
                       // keeps its glyph and lets its words go.
                       NewChatButton(
                         onTap: newChat,
                         label: override?.newLabel,
                         compact:
-                            NewChatButton.widthOf(context, label: override?.newLabel) > box.maxWidth - (36 + 8 + 36 + 8),
+                            NewChatButton.widthOf(context, label: override?.newLabel) > box.maxWidth - (OrkestFeatures.dshWeb ? 88 : 44),
                       ),
                     ],
                   ),
@@ -1021,7 +1024,7 @@ class IdentityBar extends ConsumerWidget {
     final theme = Theme.of(context);
     final colors = DshColors.of(context);
     final host = ref.watch(activeHostProvider);
-    final name = ref.watch(hostNameProvider(host)) ?? (host.isLocal ? l10n.commonThisPhone : l10n.commonRemoteHost);
+    final name = ref.watch(hostNameProvider(host)) ?? (host.isLocal && OrkestFeatures.localEngine ? l10n.commonThisPhone : l10n.commonRemoteHost);
     final view = watchHostStatus(ref, host, showRelayPath: true);
     final statusLabel = view.label;
     final tint = hostKindTint(host.kind);

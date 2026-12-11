@@ -8,6 +8,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../l10n/l10n.dart';
 import '../notify/live_activity.dart';
 import '../notify/live_art.dart';
+import '../orkest/app/boot.dart' show orkestTargetProvider;
+import '../orkest/background/live_activity.dart';
+import '../orkest/features.dart';
 import '../pets/pet_signals.dart';
 import '../pets/pet_state.dart';
 import 'android_features.dart';
@@ -41,6 +44,11 @@ final liveActivityProvider = Provider<LiveActivity?>((ref) {
 /// activity and the pet whose pictures it uses.
 final livePushProvider = Provider<LivePush>((ref) {
   final enabled = ref.watch(notifyPrefsProvider.select((p) => p.enabled && p.live));
+  if (OrkestFeatures.orkestAdditions && ref.watch(operatingSystemProvider) == 'android') {
+    if (!enabled || ref.watch(orkestTargetProvider) == null) return LivePush(enabled: enabled);
+    final state = ref.watch(orkestLiveActivityProvider);
+    if (!state.plainDsh) return LivePush(enabled: true, activity: state.activity);
+  }
   return LivePush(
     enabled: enabled,
     packId: ref.watch(petStateProvider.select((s) => s.packId == noPetId ? null : s.packId)),

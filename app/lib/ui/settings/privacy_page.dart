@@ -55,7 +55,7 @@ class PrivacyPage extends ConsumerWidget {
           ),
         // ATELIER PATCH（补丁 6，R-012 AB1）：统计关闭，隐私页不显示统计设置。
         if (OrkestFeatures.usageStats) const UsageStatsSection(),
-        SettingsSection(
+        if (OrkestFeatures.localEngine) SettingsSection(
           title: l10n.phoneLocalOcrTitle,
           footer: Text('${l10n.phoneLocalOcrDisclosure}\n\n${l10n.phoneLocalOcrDetails}'),
           children: [

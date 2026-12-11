@@ -37,6 +37,7 @@ import '../plugin_detail_sheet.dart' show showBundleSheet;
 import '../seats/plugin_seat_page.dart';
 import '../seats/seat_links.dart' show seatBundleOf, seatEntryTitle, seatWebOpenerProvider, seatWebTarget;
 import '../seats/session_plugins_tab.dart' show sessionPluginPlanProvider;
+import '../../../orkest/features.dart';
 import 'native_panel.dart';
 
 /// The measured geometry (`chat_plugins_sheet_test.dart`).
@@ -366,7 +367,7 @@ class _WebPluginsState extends ConsumerState<_WebPlugins> {
                   chevron: true,
                   onTap: () => unawaited(showBundleSheet(context, bundle)),
                 ),
-            ListPageRow(
+            if (OrkestFeatures.dshWeb) ListPageRow(
               key: const ValueKey('chat-plugins-web-link'),
               icon: AppIcons.webApp,
               title: l10n.commonOpenInWeb,

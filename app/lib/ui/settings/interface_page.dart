@@ -27,6 +27,7 @@ import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import '../web/dsh_web_launcher.dart';
 import 'quick_panel_items_sheet.dart';
+import '../../orkest/features.dart';
 import 'settings_widgets.dart';
 
 SchemaFieldSpec _field(String ns, String key) => SchemaFieldSpec(ns, [key], copy: copyOf(ns, [key]));
@@ -64,13 +65,13 @@ class InterfacePage extends ConsumerWidget {
             SettingsSegmentTile<AppMode>(
               key: const ValueKey('interface-startup-mode'),
               title: l10n.modeStartup,
-              segments: [for (final m in AppMode.values) PillSegment(m, appModeShortLabel(l10n, m))],
+              segments: [for (final m in AppMode.values) if (m.available) PillSegment(m, appModeShortLabel(l10n, m))],
               selected: startup,
               onChanged: (m) => unawaited(ref.read(appModeProvider.notifier).setStartup(m)),
             ),
           ],
         ),
-        SettingsSection(
+        if (OrkestFeatures.dshWeb) SettingsSection(
           title: l10n.hubInterfaceHome,
           spot: Spots.uiMode,
           children: [
@@ -102,7 +103,7 @@ class InterfacePage extends ConsumerWidget {
             ),
           ],
         ),
-        SettingsSection(
+        if (OrkestFeatures.dshWeb) SettingsSection(
           title: l10n.commonWeb,
           spot: Spots.webApp,
           children: [
@@ -224,7 +225,7 @@ class InterfacePage extends ConsumerWidget {
           ],
         ),
         // The host's own: only once it has said what it keeps.
-        if (engine != null && namespaces.any(engine.served))
+        if (OrkestFeatures.dshWeb && engine != null && namespaces.any(engine.served))
           ...schemaFormGroups([
             SchemaFormSection(
               title: l10n.engineGeneralWebDisplay,

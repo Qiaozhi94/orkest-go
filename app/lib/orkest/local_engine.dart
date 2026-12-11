@@ -8,12 +8,13 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'features.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// PlatformException code when something asks for the local engine while the switch is off.
 const localEngineDisabledCode = 'atelier_local_engine_disabled';
 
-const localEngineDisabledMessage = '需打开本机引擎（设置 › 主机 › 本机引擎）';
+const localEngineDisabledMessage = 'Orkest Go 仅连接远程主机';
 
 PlatformException localEngineDisabled() =>
     PlatformException(code: localEngineDisabledCode, message: localEngineDisabledMessage);
@@ -34,6 +35,10 @@ class LocalEngineSwitch extends Notifier<bool> {
 
   @override
   bool build() {
+    if (!OrkestFeatures.localEngine) {
+      if (!_loaded.isCompleted) _loaded.complete();
+      return false;
+    }
     unawaited(_restore());
     return defaultEnabled;
   }
@@ -53,6 +58,7 @@ class LocalEngineSwitch extends Notifier<bool> {
   /// Turns the switch on or off and saves it. Turning it off is followed by
   /// stopping the running engine (the caller does that: see local_engine_tile.dart).
   Future<void> set(bool enabled) async {
+    if (!OrkestFeatures.localEngine) return;
     _touched = true;
     state = enabled;
     try {

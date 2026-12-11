@@ -176,7 +176,7 @@ class SettingsScreen extends ConsumerWidget {
         SettingsSection(
           title: l10n.hubGroupCapabilities,
           children: [
-            if (android || ios)
+            if (OrkestFeatures.localEngine && (android || ios))
               SettingsTile(
                 icon: AppIcons.phoneControl,
                 tint: SettingsHues.abilities,
@@ -184,7 +184,7 @@ class SettingsScreen extends ConsumerWidget {
                 value: text(phoneValue, color: phoneValue == l10n.hubValueOneStep ? colors.warning : null),
                 onTap: () => _push(context, const PhoneControlScreen()),
               )
-            else
+            else if (OrkestFeatures.localEngine)
               SettingsTile(
                 icon: AppIcons.phoneControl,
                 tint: SettingsHues.abilities,
@@ -207,7 +207,8 @@ class SettingsScreen extends ConsumerWidget {
               spot: SettingsIndex.entry(SettingsPageId.media),
               onTap: () => _push(context, const MediaSettingsPage()),
             ),
-            if (ref.watch(operatingSystemProvider) == 'ohos') const LinuxEnvironmentTile(tint: SettingsHues.abilities),
+            if (OrkestFeatures.localEngine && ref.watch(operatingSystemProvider) == 'ohos')
+              const LinuxEnvironmentTile(tint: SettingsHues.abilities),
             SettingsTile(
               icon: AppIcons.plugin,
               tint: SettingsHues.abilities,
@@ -287,7 +288,7 @@ class SettingsScreen extends ConsumerWidget {
         SettingsSection(
           title: l10n.hubGroupHosts,
           children: [
-            SettingsTile(
+            if (OrkestFeatures.localEngine) SettingsTile(
               icon: AppIcons.engine,
               tint: SettingsHues.hosts,
               spot: SettingsIndex.entry(SettingsPageId.engine),
@@ -489,11 +490,11 @@ class _SettingsOverviewState extends ConsumerState<SettingsOverview> {
             ? l10n.hubSettingsHostSemantics(title, hostLink)
             : l10n.hubSettingsAccountSemantics(title, subtitle),
         onTap: () => _push(hostLink != null ? const RemoteScreen() : const AccountPage()),
-        footer: OverviewFooter(
+        footer: OrkestFeatures.localEngine ? OverviewFooter(
           tone: engine.tone,
           text: [l10n.hubSettingsEngine, engine.label, if (dsh != null) 'DSH $dsh'].join(' · '),
-        ),
-        onFooterTap: () => _push(const EngineScreen()),
+        ) : null,
+        onFooterTap: OrkestFeatures.localEngine ? () => _push(const EngineScreen()) : null,
       ),
     );
   }

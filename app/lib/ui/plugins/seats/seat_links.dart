@@ -17,6 +17,7 @@ import '../../theme/app_icons.dart';
 import '../../web/dsh_web_launcher.dart';
 import '../../web/web_target.dart';
 import 'plugin_seat_page.dart';
+import '../../../orkest/features.dart';
 import 'seat_island.dart' show seatIslandLabels;
 
 /// Opens DSH Web on a target (in 网页模式 the web home itself goes there);
@@ -151,6 +152,7 @@ class SeatWebLink extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (!OrkestFeatures.dshWeb) return const SizedBox.shrink();
     final l10n = context.l10n;
     final o = item.occupant;
     final bundle = seatBundleOf(ref.watch(installedPluginsProvider.select((s) => s.value)), o.package);

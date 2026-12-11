@@ -31,6 +31,7 @@ import '../phone/phone_control_screen.dart';
 import '../theme/app_icons.dart';
 import 'settings_widgets.dart';
 import 'direct_engine_settings.dart';
+import '../../orkest/features.dart';
 import '../common/brief_notice.dart';
 
 /// Self-service diagnostics: what the app knows about the runtime and the
@@ -109,7 +110,7 @@ class DiagnosticsPage extends ConsumerWidget {
       title: l10n.pluginsDiagnostics,
       subtitle: Text(l10n.pluginsDiagnosticsDescription),
       children: [
-        SettingsSection(
+        if (OrkestFeatures.localEngine) SettingsSection(
           title: l10n.pluginsRuntime,
           children: [
             InfoRow(label: l10n.commonStatus, value: EngineStatusView.of(runtime).label),
@@ -129,13 +130,13 @@ class DiagnosticsPage extends ConsumerWidget {
         SettingsSection(
           title: l10n.pluginsConnection,
           children: [
-            InfoRow(label: l10n.pluginsAddress, value: status.baseUrl ?? '—', mono: true),
+            if (OrkestFeatures.localEngine) InfoRow(label: l10n.pluginsAddress, value: status.baseUrl ?? '—', mono: true),
             InfoRow(label: l10n.pluginsClient, value: connection),
             InfoRow(label: 'API Key', value: settings.hasApiKey ? l10n.pluginsConfigured : l10n.commonNotSet),
           ],
         ),
         // Its failure evidence is recorded natively: Android's own, HarmonyOS's from HiAppEvent.
-        const AutomaticDiagnosticsSection(),
+        if (OrkestFeatures.localEngine) const AutomaticDiagnosticsSection(),
         // Android reads the system log through a privileged channel; HarmonyOS, this app's own window.
         const SystemImeDiagnosticsSection(),
         DiagnosticsExportCard(
@@ -158,7 +159,8 @@ class DiagnosticsPage extends ConsumerWidget {
         // The note belongs to the export card; the next group starts 24 below
         // it, as groups do.
         const DiagnosticsBundleNote(),
-        if (ref.watch(androidSystemFeaturesProvider)) ...[const SizedBox(height: 24), const DirectEngineSettings()],
+        if (OrkestFeatures.localEngine && ref.watch(androidSystemFeaturesProvider))
+          ...[const SizedBox(height: 24), const DirectEngineSettings()],
       ],
     );
   }
@@ -394,7 +396,7 @@ class _SystemImeDiagnosticsSectionState extends ConsumerState<SystemImeDiagnosti
               label: l10n.systemImeCapturedAt,
               value: DateTime.fromMillisecondsSinceEpoch(evidence.capturedAt).toString().split('.').first,
             ),
-          if (evidence?.code == 'unavailable' && !ohos)
+          if (OrkestFeatures.localEngine && evidence?.code == 'unavailable' && !ohos)
             SettingsTile(
               icon: AppIcons.permissions,
               title: l10n.systemImePermissions,

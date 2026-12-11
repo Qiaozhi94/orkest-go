@@ -34,6 +34,7 @@ import '../web/web_target.dart';
 import 'field_row.dart';
 import 'field_sheets.dart';
 import 'schema_fields.dart';
+import '../../orkest/features.dart';
 import 'bitset_field.dart';
 
 export 'schema_fields.dart' show FieldCopy, FieldUnit;
@@ -713,7 +714,9 @@ class SchemaUnsupportedField extends ConsumerWidget {
   final String ns;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => EngineFieldRow(
+  Widget build(BuildContext context, WidgetRef ref) => !OrkestFeatures.dshWeb
+      ? const SizedBox.shrink()
+      : EngineFieldRow(
     title: title,
     subtitle: context.l10n.engineFieldEditOnWeb,
     opensExternally: true,

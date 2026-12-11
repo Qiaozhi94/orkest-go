@@ -25,6 +25,7 @@ import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import '../web/dsh_web_launcher.dart';
 import '../web/web_target.dart';
+import '../../orkest/features.dart';
 import '../common/brief_notice.dart';
 
 Future<void> showCordisPluginSheet(BuildContext context, CordisPlugin plugin) =>
@@ -206,7 +207,7 @@ class _CordisPluginSheetState extends ConsumerState<CordisPluginSheet> {
                   // The plugin's interactive region, when it can show here.
                   CordisIslandSeat(plugin: plugin),
                   RecoveryActions(
-                    primaryLabel: l10n.commonOpenInWeb,
+                    primaryLabel: OrkestFeatures.dshWeb ? l10n.commonOpenInWeb : null,
                     onPrimary: idle ? _open : null,
                     secondary: [
                       (

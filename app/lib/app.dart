@@ -10,6 +10,7 @@ import 'companion/companion_initiative_owner.dart' show companionInitiativeProvi
 import 'companion/companion_always_on.dart' show companionAlwaysOnOwnerProvider;
 import 'companion/companion_residency.dart' show companionResidencyProvider;
 import 'companion/companion_state.dart' show companionPhoneSessionsBridgeProvider;
+import 'orkest/features.dart';
 import 'pets/pet_overlay_bridge.dart' show petOverlayBridgeProvider;
 import 'pets/pet_sheets.dart';
 import 'l10n/l10n.dart';
@@ -18,6 +19,7 @@ import 'performance/refresh_rate.dart';
 import 'remote/remote_background.dart';
 import 'state/app_info.dart';
 import 'state/appearance_state.dart';
+import 'state/live_activity_state.dart' show liveActivityBridgeProvider;
 import 'state/locale_state.dart';
 import 'state/notify_state.dart' show notifyChannelProvider;
 import 'state/star_prompt.dart' show starPromptGateProvider, starPromptProvider;
@@ -210,7 +212,11 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
     if (widget.home == null) ref.watch(remoteBackgroundProvider);
     // Only Android's native phone control knows her sessions.
     if (Platform.isAndroid) ref.watch(companionPhoneSessionsBridgeProvider);
-    if (ref.watch(companionResidencyProvider).enabled) ref.watch(petOverlayBridgeProvider);
+    if (ref.watch(companionResidencyProvider).enabled) {
+      ref.watch(petOverlayBridgeProvider);
+    } else if (Platform.isAndroid && OrkestFeatures.orkestAdditions) {
+      ref.watch(liveActivityBridgeProvider);
+    }
     // 刷新率设置改动时告诉原生;setMode 对同一个值不做任何事。
     unawaited(RefreshRateService.instance.setMode(ref.watch(performancePrefsProvider.select((p) => p.refreshRate))));
     final themeMode = ref.watch(uiThemeModeProvider.select((s) => s.value));

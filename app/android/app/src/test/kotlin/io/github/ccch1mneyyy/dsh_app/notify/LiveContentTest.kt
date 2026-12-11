@@ -34,6 +34,12 @@ class LiveContentTest {
         assertFalse(c.ending)
     }
 
+    @Test fun acceptsTheOrkestActivityLink() {
+        val link = "orkestgo://activity?host=relay%3Atest&kind=room&id=room-1"
+        assertEquals(link, LiveContent.fromMap(running + ("appLink" to link))!!.appLink)
+        assertNull(LiveContent.fromMap(running + ("appLink" to "x".repeat(1601)))!!.appLink)
+    }
+
     @Test fun rejectsWhatDartNeverSends() {
         assertNull(LiveContent.fromMap(null))
         assertNull(LiveContent.fromMap(running - "title"))

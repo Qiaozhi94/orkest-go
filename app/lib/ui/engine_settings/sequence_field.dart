@@ -11,6 +11,7 @@ import '../theme/app_icons.dart';
 import '../web/dsh_web_launcher.dart';
 import '../web/web_target.dart';
 import 'field_sheets.dart';
+import '../../orkest/features.dart';
 import 'schema_fields.dart';
 
 /// Tuple positions and boolean arrays use native controls; unconstrained `any`
@@ -190,8 +191,10 @@ class _SequenceFieldSheetState extends ConsumerState<SequenceFieldSheet> {
     // Preserve unknown, nested and secret values. Never stringify a secret.
     return ListTile(
       title: Text(title),
-      subtitle: Text(context.l10n.engineFieldEditOnWeb),
-      onTap: () => openDshWeb(context, ref, target: DshWebTarget(pluginItem: [widget.namespace])),
+      subtitle: OrkestFeatures.dshWeb ? Text(context.l10n.engineFieldEditOnWeb) : null,
+      onTap: OrkestFeatures.dshWeb
+          ? () => openDshWeb(context, ref, target: DshWebTarget(pluginItem: [widget.namespace]))
+          : null,
     );
   }
 

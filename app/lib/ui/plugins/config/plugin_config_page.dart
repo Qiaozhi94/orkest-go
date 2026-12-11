@@ -38,6 +38,7 @@ import '../../web/web_target.dart';
 import '../seats/seat_links.dart' show seatWebOpenerProvider;
 import 'plugin_config_entries.dart' show pluginConfigNamedByBundle, pluginConfigTitle, retryPluginList;
 import 'plugin_config_layout.dart';
+import '../../../orkest/features.dart';
 import 'plugin_config_save_bar.dart';
 
 /// A plugin form's fields read and write [PluginConfigController].
@@ -448,7 +449,7 @@ class _PluginConfigPageState extends ConsumerState<PluginConfigPage> {
     final copy = namespaceCopy[ns] ?? const <String, FieldCopy>{};
     final layout = cachedPluginConfigLayout(form, copy: copy, query: _query);
     final searching = _query.trim().isNotEmpty;
-    final web = _hasWebPage(form, bundles);
+    final web = OrkestFeatures.dshWeb && _hasWebPage(form, bundles);
     // What the Host keeps as the person's own (held edits are 放弃's).
     final userSet = form.view.user?.isNotEmpty ?? false;
 

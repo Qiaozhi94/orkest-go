@@ -52,6 +52,9 @@ abstract interface class DshSessionSource implements Listenable {
   /// dsh 会话服务就绪（false = web `nativeNoticeOf` 的 `missing`）。
   bool get present;
 
+  /// 目录与工作区已从当前连接收到基线，可以做实时汇总。
+  bool get liveDirectoryReady;
+
   /// `SessionListState` JSON（`{ids, byId, phase}`）；null = 目录还没到。
   Map<String, Object?>? get list;
 
@@ -70,7 +73,7 @@ abstract interface class DshSessionSource implements Listenable {
   /// 行菜单动作；null = 还不能写（行菜单里 dsh 会话的写条目置灰）。
   DshSessionActions? get actions;
 
-  /// 会话面（或外屏）可见期间持有：第一份租约开始订阅 dsh 会话列表、工作区与成员清单，最后一份释放即取消（共用一份订阅）。
+  /// 会话面、外屏和实时通知共用一份订阅。第一份租约开始读会话列表、工作区与成员清单，最后一份释放即取消。
   /// 返回释放函数（可重复调用）。
   void Function() show();
 
@@ -180,6 +183,8 @@ abstract interface class DshConversationModel implements Listenable {
 class EmptyDshSessionSource extends ChangeNotifier implements DshSessionSource {
   @override
   bool get present => false;
+  @override
+  bool get liveDirectoryReady => false;
   @override
   Map<String, Object?>? get list => null;
   @override

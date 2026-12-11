@@ -48,6 +48,8 @@ class DshSessionHub extends ChangeNotifier {
   int _leases = 0;
   bool _running = false;
   DshClient? _client;
+  MuxGeneration? _clientGeneration;
+  int _clientEpoch = 0;
   final List<StreamSubscription<Object?>> _subs = [];
 
   // ---- 目录 ----
@@ -77,6 +79,15 @@ class DshSessionHub extends ChangeNotifier {
   bool get running => _running;
   bool get present => _present;
   bool get listLoaded => _listLoaded;
+  bool get liveDirectoryReady {
+    final client = slot.dshClient;
+    return _listLoaded &&
+        _workspaces != null &&
+        client != null &&
+        identical(client, _client) &&
+        _clientGeneration != null &&
+        identical(client.mux.generation, _clientGeneration);
+  }
   Map<String, Object?>? get listJson => _listJson;
   Map<String, Object?>? get workspaceJson => _workspaceJson;
   Map<String, num> get createdAt => _created;
@@ -133,29 +144,42 @@ class DshSessionHub extends ChangeNotifier {
   }
 
   void _detach() {
+    _clientEpoch++;
     for (final s in _subs) {
       unawaited(s.cancel());
     }
     _subs.clear();
     _client = null;
+    _clientGeneration = null;
   }
 
   void _onSlot() {
     if (!_running) return;
-    final facts = slot.coreFacts;
-    gate.facts = facts == null ? const CoreFactsView.unknown() : CoreFactsView.known(facts.profileDir);
     final client = slot.dshClient;
-    if (client != null && !identical(client, _client)) {
+    final generation = client?.mux.generation;
+    // Keep the UI's subscriptions through a Core state change on the same transport.
+    if (client != null && generation != null && (!identical(client, _client) || !identical(generation, _clientGeneration))) {
       _detach();
       _client = client;
-      // 新连接：工作区基线随新流重来。
+      _clientGeneration = generation;
+      _listing = null;
+      _listAgain = false;
+      _listLoaded = false;
+      _control.clear();
+      _runningOverride.clear();
+      _activity.clear();
       _workspaces = null;
+      if (!_listReady.isCompleted) _listReady.complete();
+      _listReady = Completer<void>();
+      gate.reset();
       _subs
         ..add(client.watchSessionControl().listen(_onControl, onError: (Object _) {}))
         ..add(client.watchWorkspaces().listen(_onWorkspace, onError: (Object _) {}))
         ..add(client.hostEvents.listen(_onHostEvent, onError: (Object _) {}));
       _refreshList();
     }
+    final facts = slot.coreFacts;
+    gate.facts = facts == null ? const CoreFactsView.unknown() : CoreFactsView.known(facts.profileDir);
     _publish();
   }
 
@@ -166,21 +190,25 @@ class DshSessionHub extends ChangeNotifier {
       _listAgain = true;
       return;
     }
-    _listing = _readList().whenComplete(() {
+    late final Future<void> listing;
+    listing = _readList().whenComplete(() {
+      if (!identical(_listing, listing)) return;
       _listing = null;
       if (_listAgain && _running) {
         _listAgain = false;
         _refreshList();
       }
     });
+    _listing = listing;
   }
 
   Future<void> _readList() async {
     final client = _client;
     if (client == null) return;
+    final epoch = _clientEpoch;
     try {
       final items = await client.listSessions();
-      if (!_running || !identical(client, _client)) return;
+      if (!_running || epoch != _clientEpoch) return;
       _order = [for (final s in items) s.sessionId];
       _summaries = {for (final s in items) s.sessionId: s};
       _listLoaded = true;
@@ -189,12 +217,12 @@ class DshSessionHub extends ChangeNotifier {
       gate.listChanged();
     } on Object {
       // 目录从未读到（Host 没有会话服务 / 拒绝）：按「dsh 会话服务未就绪」写明，一个都不列。
-      if (_running && identical(client, _client) && !_listLoaded) {
+      if (_running && epoch == _clientEpoch && !_listLoaded) {
         _present = false;
         _publish();
       }
     } finally {
-      if (!_listReady.isCompleted) _listReady.complete();
+      if (epoch == _clientEpoch && !_listReady.isCompleted) _listReady.complete();
     }
   }
 
@@ -381,6 +409,8 @@ class _HubSource implements DshSessionSource {
   void removeListener(VoidCallback listener) => hub.removeListener(listener);
   @override
   bool get present => hub.present;
+  @override
+  bool get liveDirectoryReady => hub.liveDirectoryReady;
   @override
   Map<String, Object?>? get list => hub.listJson;
   @override

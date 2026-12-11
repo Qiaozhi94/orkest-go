@@ -37,6 +37,7 @@ class LiveActivity {
     this.since,
     this.target,
     this.eventId,
+    this.appLink,
   });
 
   final LiveKind kind;
@@ -63,6 +64,9 @@ class LiveActivity {
   /// The request it waits on.
   final String? eventId;
 
+  /// An Orkest destination opened through its private notification link handler.
+  final String? appLink;
+
   Map<String, Object?> toMap() => {
     'kind': kind.name,
     'title': title,
@@ -73,6 +77,7 @@ class LiveActivity {
     'sinceMs': ?since?.millisecondsSinceEpoch,
     if (target case final target?) ...target.toMap(),
     'eventId': ?eventId,
+    'appLink': ?appLink,
   };
 
   @override
@@ -86,10 +91,11 @@ class LiveActivity {
       other.mood == mood &&
       other.since == since &&
       other.target == target &&
-      other.eventId == eventId;
+      other.eventId == eventId &&
+      other.appLink == appLink;
 
   @override
-  int get hashCode => Object.hash(kind, title, text, chip, publicText, mood, since, target, eventId);
+  int get hashCode => Object.hash(kind, title, text, chip, publicText, mood, since, target, eventId, appLink);
 
   @override
   String toString() => 'LiveActivity(${kind.name} "$title" · $text)';

@@ -18,6 +18,7 @@ import 'ui/fx/metal/metal_shader.dart';
 import 'ui/fx/waves/distortion_wave.dart';
 import 'ui/settings/font_licenses.dart';
 import 'ui/tavern/tavern_home_page.dart';
+import 'state/app_mode_state.dart';
 import 'ui/theme/theme.dart';
 
 Future<void> main() => runWithFrameProbe(_startApp);
@@ -35,7 +36,7 @@ Future<void> _startApp() async {
   registerThirdPartyLicenses();
   registerFontLicenses();
   // dshgo://open/tavern: the page lives in ui/, which links/ does not import.
-  registerPageLink(tavernPageLink, () => const TavernHomePage());
+  if (AppMode.tavern.available) registerPageLink(tavernPageLink, () => const TavernHomePage());
   // The effects' shaders load now, so the first wave or metal word is not a plain fallback.
   unawaited(DistortionWave.precache());
   unawaited(MetalShader.load());

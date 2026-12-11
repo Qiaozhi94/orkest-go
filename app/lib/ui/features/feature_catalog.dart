@@ -407,7 +407,7 @@ final featureSections = <FeatureSection>[
       icon: AppIcons.permissions,
       native: (id) => PermissionPage(sessionId: id),
     ),
-    FeatureItem.localized(
+    if (OrkestFeatures.localEngine) FeatureItem.localized(
       id: 'phone',
       title: (l10n) => l10n.catalogPhoneControl,
       summary: (l10n) => l10n.catalogPhoneControlSummary,

@@ -16,6 +16,7 @@ import '../../engine_settings/schema_form.dart' show SchemaUnsupportedField;
 import '../../settings/settings_widgets.dart';
 import '../../theme/app_icons.dart';
 import 'plugin_seat_page.dart';
+import '../../../orkest/features.dart';
 import 'seat_links.dart';
 
 /// The slots the hub seats, in order.
@@ -83,6 +84,7 @@ class PluginSettingsTile extends ConsumerWidget {
       web = entry.web;
       open = entry.open;
     }
+    if (web && !OrkestFeatures.dshWeb) return const SizedBox.shrink();
     return SettingsTile(
       icon: AppIcons.plugin,
       tint: tint,

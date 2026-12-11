@@ -28,6 +28,7 @@ import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import 'bot_avatar.dart';
 import 'bot_format.dart';
+import '../../orkest/features.dart';
 import 'bots_page.dart' show BotTag;
 
 // ── Header ───────────────────────────────────────────────────────────────────
@@ -998,7 +999,7 @@ class _BotViewCardState extends State<BotViewCard> {
         tone: ChatCardTone.ask,
         trailing: CardCloseKey(onTap: widget.onDismiss),
         children: [
-          Padding(
+          if (OrkestFeatures.dshWeb) Padding(
             padding: const EdgeInsets.fromLTRB(ChatCard.inset, 4, ChatCard.inset, ChatCard.inset),
             child: FilledButton(
               key: const ValueKey('bot-view-open-web'),

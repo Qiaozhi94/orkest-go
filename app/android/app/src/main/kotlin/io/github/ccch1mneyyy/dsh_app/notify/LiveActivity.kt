@@ -22,6 +22,7 @@ import android.provider.Settings
 import io.github.ccch1mneyyy.dsh_app.MainActivity
 import io.github.ccch1mneyyy.dsh_app.R
 import io.github.ccch1mneyyy.dsh_app.i18n.AppStrings
+import io.github.qiaozhi.ateliergo.background.Notices
 import io.github.ccch1mneyyy.dsh_app.pet.PetOverlay
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneControl
 import io.github.ccch1mneyyy.dsh_app.phone.a11y.IconPainter
@@ -364,6 +365,7 @@ object LiveActivity {
         if (c.kind == LiveContent.Kind.PHONE && c.phoneTaskId != null) {
             return PendingIntent.getService(ctx, ID + 2, DshService.phoneBackIntent(ctx, c.phoneTaskId), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         }
+        c.appLink?.let { return Notices.openApp(ctx, it, ID) }
         val session = c.sessionId
         val host = c.host
         if (session != null && host != null) return ChatNotifier(ctx).sessionIntent(session, host, "live", c.eventId, ID)

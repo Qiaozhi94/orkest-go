@@ -34,6 +34,7 @@ const _modeRoutePrefix = 'mode:';
 /// Shows [mode]: back to the home, then that mode's page carried in over it on a
 /// soft wave of the theme's colour (Libraries.dev Distortion waves).
 void openAppMode(BuildContext context, AppMode mode) {
+  if (!mode.available) return;
   final navigator = Navigator.of(context);
   final closing = navigator.canPop();
   navigator.popUntil((route) => route.isFirst);
@@ -103,7 +104,7 @@ class ModeSheet extends ConsumerWidget {
             margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
             children: [
               for (final mode in AppMode.values)
-                Semantics(
+                if (mode.available) Semantics(
                   key: ValueKey('mode-row-${mode.name}'),
                   selected: mode == current,
                   inMutuallyExclusiveGroup: true,
@@ -127,7 +128,7 @@ class ModeSheet extends ConsumerWidget {
                 key: const ValueKey('mode-startup'),
                 title: l10n.modeStartup,
                 tinted: false,
-                segments: [for (final mode in AppMode.values) PillSegment(mode, appModeShortLabel(l10n, mode))],
+                segments: [for (final mode in AppMode.values) if (mode.available) PillSegment(mode, appModeShortLabel(l10n, mode))],
                 selected: startup,
                 onChanged: (mode) => unawaited(ref.read(appModeProvider.notifier).setStartup(mode)),
               ),

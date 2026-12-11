@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/l10n.dart';
 import 'web_target.dart';
+import '../orkest/features.dart';
 import 'compose_inbox.dart';
 
 /// 界面: the native interface or the official web one.
@@ -44,6 +45,7 @@ class UiModeController extends Notifier<UiModeState> {
 
   @override
   UiModeState build() {
+    if (!OrkestFeatures.dshWeb) return const UiModeState(loaded: true);
     unawaited(_load());
     return const UiModeState();
   }
@@ -62,6 +64,7 @@ class UiModeController extends Notifier<UiModeState> {
 
   /// Switches and remembers it for the next launch.
   Future<void> set(UiMode mode) async {
+    if (!OrkestFeatures.dshWeb) return;
     state = UiModeState(mode: mode, loaded: true);
     try {
       final prefs = await SharedPreferences.getInstance();

@@ -9,6 +9,7 @@ import '../state/settings_state.dart';
 import '../state/read_list_epoch.dart';
 import 'background_protection.dart';
 import 'runtime_bridge.dart';
+import '../orkest/features.dart';
 import '../orkest/local_engine.dart';
 
 final runtimeBridgeProvider = Provider<RuntimeBridge>((ref) => RuntimeBridge());
@@ -128,6 +129,7 @@ class LocalRuntimeController extends Notifier<LocalRuntimeState> {
 
   @override
   LocalRuntimeState build() {
+    if (!OrkestFeatures.localEngine) return const LocalRuntimeState(loaded: true, available: false);
     // Keep collecting before the log screen opens, without watching its updates.
     ref.read(localRuntimeLogsProvider);
     _sub = _bridge.events.listen(_onEvent, onError: (_) {});

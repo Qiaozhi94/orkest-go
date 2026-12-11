@@ -420,7 +420,7 @@ final _pages = <SettingsPageMeta>[
     links: const ['agent-presets'],
   ),
   // 能力
-  SettingsPageMeta(
+  if (OrkestFeatures.localEngine) SettingsPageMeta(
     SettingsPageId.phone,
     title: (l) => l.phoneControlTitle,
     group: _abilities,
@@ -430,7 +430,7 @@ final _pages = <SettingsPageMeta>[
     androidOnly: true,
     iosToo: true,
   ),
-  SettingsPageMeta(
+  if (OrkestFeatures.localEngine) SettingsPageMeta(
     SettingsPageId.systemActions,
     title: (l) => l.systemActionsTitle,
     group: _abilities,
@@ -439,7 +439,7 @@ final _pages = <SettingsPageMeta>[
     links: const ['system-actions'],
     ohosOnly: true,
   ),
-  SettingsPageMeta(
+  if (OrkestFeatures.localEngine) SettingsPageMeta(
     SettingsPageId.linuxEnvironment,
     title: (l) => l.linuxTitle,
     group: _abilities,
@@ -448,39 +448,39 @@ final _pages = <SettingsPageMeta>[
     links: const ['linux'],
     ohosOnly: true,
   ),
-  SettingsPageMeta(
+  if (OrkestFeatures.localEngine) SettingsPageMeta(
     SettingsPageId.phoneAppRules,
     title: (l) => l.phoneAppRulesTitle,
     parent: SettingsPageId.phone,
     keywords: (l) => l.searchKwAppRules,
   ),
-  SettingsPageMeta(
+  if (OrkestFeatures.localEngine) SettingsPageMeta(
     SettingsPageId.phoneAlwaysAllow,
     title: (l) => l.phoneAlwaysAllowTitle,
     parent: SettingsPageId.phone,
     keywords: (l) => l.phoneAlwaysAllowSwitchHint,
   ),
-  SettingsPageMeta(
+  if (OrkestFeatures.localEngine) SettingsPageMeta(
     SettingsPageId.phoneAndroidShell,
     title: (l) => l.androidShellTitle,
     parent: SettingsPageId.phone,
     keywords: (l) => l.androidShellEntryHint,
   ),
-  SettingsPageMeta(
+  if (OrkestFeatures.localEngine) SettingsPageMeta(
     SettingsPageId.phoneDnd,
     title: (l) => l.phoneDndTitle,
     parent: SettingsPageId.phone,
     keywords: (l) => l.searchKwDnd,
     condition: SpotCondition.phoneControlOn,
   ),
-  SettingsPageMeta(
+  if (OrkestFeatures.localEngine) SettingsPageMeta(
     SettingsPageId.phoneSkills,
     title: (l) => l.phoneSkillsTitle,
     parent: SettingsPageId.phone,
     keywords: (l) => l.searchKwPhoneSkills,
     condition: SpotCondition.phoneControlOn,
   ),
-  SettingsPageMeta(
+  if (OrkestFeatures.localEngine) SettingsPageMeta(
     SettingsPageId.phoneUnlocks,
     title: (l) => l.phoneUnlockTitle,
     parent: SettingsPageId.phone,
@@ -601,7 +601,7 @@ final _pages = <SettingsPageMeta>[
     links: const ['shared-links'],
   ),
   // 主机
-  SettingsPageMeta(
+  if (OrkestFeatures.localEngine) SettingsPageMeta(
     SettingsPageId.engine,
     title: (l) => l.hubSettingsEngine,
     group: _hosts,
@@ -1288,16 +1288,16 @@ final _rows = <SettingSpot>[
   Spots.addProvider,
   Spots.permissionCurrent,
   Spots.permissionDefault,
-  Spots.phoneFiles,
+  if (OrkestFeatures.localEngine) Spots.phoneFiles,
   Spots.permissionPhoneConfirm,
-  Spots.visualReplies,
-  Spots.phoneA11yRestore,
-  Spots.phoneConfirm,
-  Spots.phoneAutoCollapse,
-  Spots.phoneEdgeGlow,
-  Spots.phoneSystemIsland,
-  Spots.phoneReturn,
-  Spots.phoneBackgroundGuide,
+  if (OrkestFeatures.localEngine) Spots.visualReplies,
+  if (OrkestFeatures.localEngine) Spots.phoneA11yRestore,
+  if (OrkestFeatures.localEngine) Spots.phoneConfirm,
+  if (OrkestFeatures.localEngine) Spots.phoneAutoCollapse,
+  if (OrkestFeatures.localEngine) Spots.phoneEdgeGlow,
+  if (OrkestFeatures.localEngine) Spots.phoneSystemIsland,
+  if (OrkestFeatures.localEngine) Spots.phoneReturn,
+  if (OrkestFeatures.localEngine) Spots.phoneBackgroundGuide,
   Spots.pluginsMarket,
   Spots.webSearchKey,
   Spots.darkMode,
@@ -1315,7 +1315,7 @@ final _rows = <SettingSpot>[
   Spots.petOverlayFraming,
   Spots.petMake,
   if (OrkestFeatures.workshop) Spots.workshop,
-  Spots.uiMode,
+  if (OrkestFeatures.dshWeb) Spots.uiMode,
   Spots.hardwareEnterSends,
   Spots.chatSuggestions,
   Spots.feelHaptics,
@@ -1323,12 +1323,12 @@ final _rows = <SettingSpot>[
   Spots.feelSounds,
   Spots.quickPanel,
   Spots.tableTint,
-  Spots.webApp,
-  Spots.openWeb,
-  Spots.webPhoneLayout,
-  Spots.webCodingView,
-  Spots.webCollapse,
-  Spots.webBusySend,
+  if (OrkestFeatures.dshWeb) Spots.webApp,
+  if (OrkestFeatures.dshWeb) Spots.openWeb,
+  if (OrkestFeatures.dshWeb) Spots.webPhoneLayout,
+  if (OrkestFeatures.dshWeb) Spots.webCodingView,
+  if (OrkestFeatures.dshWeb) Spots.webCollapse,
+  if (OrkestFeatures.dshWeb) Spots.webBusySend,
   Spots.refreshRate,
   Spots.blur,
   Spots.animations,
@@ -1343,12 +1343,12 @@ final _rows = <SettingSpot>[
   Spots.shareConfig,
   if (OrkestFeatures.usageStats) Spots.usageStats,
   Spots.chatLogUpload,
-  Spots.autoStart,
-  Spots.autoSafe,
-  Spots.safeMode,
-  Spots.workspaceRecovery,
-  Spots.engineReset,
-  Spots.engineUninstall,
+  if (OrkestFeatures.localEngine) Spots.autoStart,
+  if (OrkestFeatures.localEngine) Spots.autoSafe,
+  if (OrkestFeatures.localEngine) Spots.safeMode,
+  if (OrkestFeatures.localEngine) Spots.workspaceRecovery,
+  if (OrkestFeatures.localEngine) Spots.engineReset,
+  if (OrkestFeatures.localEngine) Spots.engineUninstall,
   Spots.addSshHost,
   Spots.remoteAutoConnect,
   Spots.remoteCompactHistory,

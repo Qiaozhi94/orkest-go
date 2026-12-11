@@ -14,6 +14,7 @@ import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import '../common/brief_notice.dart';
 import '../web/dsh_web_launcher.dart';
+import '../../orkest/features.dart';
 import '../web/web_target.dart';
 
 /// The command that adds DS Bot to a `dsh web` profile on a computer.
@@ -58,13 +59,15 @@ class DsBotInstallCard extends ConsumerWidget {
       action: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          FilledButton.icon(
-            key: const ValueKey('dsbot-open-web'),
-            onPressed: () => ref.read(dsBotWebOpenerProvider)(context, ref),
-            icon: const Icon(AppIcons.webApp, size: 18),
-            label: Text(l10n.commonOpenInWeb),
-          ),
-          const SizedBox(height: 8),
+          if (OrkestFeatures.dshWeb) ...[
+            FilledButton.icon(
+              key: const ValueKey('dsbot-open-web'),
+              onPressed: () => ref.read(dsBotWebOpenerProvider)(context, ref),
+              icon: const Icon(AppIcons.webApp, size: 18),
+              label: Text(l10n.commonOpenInWeb),
+            ),
+            const SizedBox(height: 8),
+          ],
           if (_update)
             TextButton(
               key: const ValueKey('dsbot-recheck-mobile'),

@@ -14,6 +14,7 @@ import '../../common/status_dot.dart';
 import '../../remote/host_status.dart';
 import '../../theme/app_icons.dart';
 import '../page_frame.dart' show GlassIconButton;
+import '../../../orkest/features.dart';
 import 'adaptive_layout.dart';
 
 /// The rail: ≡ (the whole list) and search on top, level with the chat
@@ -60,7 +61,7 @@ class AdaptiveRail extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final host = ref.watch(activeHostProvider);
-    final name = ref.watch(hostNameProvider(host)) ?? (host.isLocal ? l10n.commonThisPhone : l10n.commonRemoteHost);
+    final name = ref.watch(hostNameProvider(host)) ?? (host.isLocal && OrkestFeatures.localEngine ? l10n.commonThisPhone : l10n.commonRemoteHost);
     final status = watchHostStatus(ref, host, showRelayPath: true);
     const gap = SizedBox(height: AdaptiveMetrics.gap);
     return Padding(
@@ -108,13 +109,15 @@ class AdaptiveRail extends ConsumerWidget {
                     onPressed: onHost,
                     badge: StatusDot(tone: status.tone, size: 7),
                   ),
-                  gap,
-                  GlassIconButton(
-                    key: const ValueKey('rail-web'),
-                    icon: AppIcons.webApp,
-                    tooltip: l10n.commonWeb,
-                    onPressed: onWeb,
-                  ),
+                  if (OrkestFeatures.dshWeb) ...[
+                    gap,
+                    GlassIconButton(
+                      key: const ValueKey('rail-web'),
+                      icon: AppIcons.webApp,
+                      tooltip: l10n.commonWeb,
+                      onPressed: onWeb,
+                    ),
+                  ],
                   gap,
                   GlassIconButton(
                     key: const ValueKey('rail-settings'),

@@ -16,6 +16,7 @@ import '../web_models/rail_sort.dart';
 import '../web_models/surface_model.dart';
 import '../web_models/thread_rail.dart';
 import '../web_models/threads_model.dart';
+import 'connection_machine.dart';
 import 'host_registry.dart';
 import 'row_writes.dart';
 import 'dsh_source.dart';
@@ -25,6 +26,7 @@ class RoomListModel extends ChangeNotifier {
     writes = RowWrites(slot, policy, notifyListeners);
     native = dshSessionSourceFor(slot);
     native.addListener(notifyListeners);
+    slot.state.addListener(_onConnection);
     _sub = slot.watch<List<RoomListRow>>('rooms', (api) => api.watchRoomList()).listen(_onFrame, onError: (_) {});
     final last = slot.lastOf<List<RoomListRow>>('rooms');
     if (last != null) {
@@ -49,6 +51,7 @@ class RoomListModel extends ChangeNotifier {
   late final DshSessionSource native;
   late final StreamSubscription<List<RoomListRow>> _sub;
   List<Map<String, Object?>> _rows = const [];
+  List<Map<String, Object?>> _liveRows = const [];
   bool _loaded = false;
   bool _disposed = false;
 
@@ -78,10 +81,20 @@ class RoomListModel extends ChangeNotifier {
 
   /// 推送来的 `RoomListRow` JSON（原样）。
   List<Map<String, Object?>> get rows => _rows;
+
+  /// Only frames received over the current live connection.
+  List<Map<String, Object?>> get liveRows => _liveRows;
   bool get loaded => _loaded || _rows.isNotEmpty;
+
+  void _onConnection() {
+    if (slot.state.value is Live || _liveRows.isEmpty) return;
+    _liveRows = const [];
+    notifyListeners();
+  }
 
   void _onFrame(List<RoomListRow> v) {
     _rows = [for (final r in v) r.json];
+    if (slot.state.value is Live) _liveRows = _rows;
     _loaded = true;
     unawaited(cache?.put(slot.profile.hostId, 'rooms', _rows));
     notifyListeners();
@@ -174,6 +187,7 @@ class RoomListModel extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     writes.dispose();
+    slot.state.removeListener(_onConnection);
     native.removeListener(notifyListeners);
     native.dispose();
     unawaited(_sub.cancel());

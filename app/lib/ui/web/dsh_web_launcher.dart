@@ -57,6 +57,7 @@ final class NoDshWeb extends DshWebAccess {
 
 /// The active host's DSH Web, if it has one the app can reach.
 final dshWebAccessProvider = Provider.autoDispose<DshWebAccess>((ref) {
+  if (!OrkestFeatures.dshWeb) return NoDshWeb(appL10n.webHostUnavailable);
   final host = ref.watch(activeHostProvider);
   switch (host.kind) {
     case HostKind.local:
@@ -112,6 +113,7 @@ class DshWebOpenScope extends InheritedWidget {
 /// 网页模式 the home page itself goes there (no second page on top). Inside
 /// a [DshWebOpenScope] the page around decides.
 void openDshWeb(BuildContext context, WidgetRef ref, {DshWebTarget target = const DshWebTarget()}) {
+  if (!OrkestFeatures.dshWeb) return;
   if (DshWebOpenScope.maybeOf(context) case final scope?) {
     scope.onOpen(target);
     return;

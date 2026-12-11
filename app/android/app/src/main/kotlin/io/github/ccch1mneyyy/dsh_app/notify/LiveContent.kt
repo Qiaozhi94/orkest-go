@@ -27,6 +27,7 @@ data class LiveContent(
     val sessionId: String? = null,
     val host: String? = null,
     val eventId: String? = null,
+    val appLink: String? = null,
     /** Phone control: the task its 停止操作 stops (never whichever is selected at tap time). */
     val phoneTaskId: Long? = null,
     /** Phone control: paused, so its key says 继续. */
@@ -74,6 +75,7 @@ data class LiveContent(
                 sessionId = str("sessionId", 200),
                 host = str("host", 400),
                 eventId = str("eventId", 200),
+                appLink = (m["appLink"] as? String)?.takeIf { it.isNotEmpty() && it.length <= 1600 },
             )
         }
 

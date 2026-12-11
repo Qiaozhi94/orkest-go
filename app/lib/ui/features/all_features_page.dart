@@ -26,6 +26,7 @@ import '../plugins/seats/seat_probe.dart';
 import '../settings/search/settings_search_page.dart';
 import '../settings/settings_screen.dart';
 import 'feature_catalog.dart';
+import '../../orkest/features.dart';
 import 'feature_widgets.dart';
 
 /// Opens DSH Web on a target; tests swap it for a recorder.
@@ -76,16 +77,18 @@ class AllFeaturesPage extends ConsumerWidget {
       subtitle: Text(l10n.catalogAllFeaturesSubtitle),
       children: [
         _ConversationCard(sessionId: sessionId, title: (title?.trim().isNotEmpty ?? false) ? title!.trim() : null),
-        for (final section in all) ...[
+        for (final section in all)
+          if (OrkestFeatures.dshWeb || section.items.any((item) => item.hasNative)) ...[
           FeatureGroupLabel(section.title),
           TileGrid(
             children: [
               for (final item in section.items)
+                if (OrkestFeatures.dshWeb || item.hasNative)
                 FeatureTileFor(
                   item: item,
                   enabled: !item.needsSession || sessionId != null,
                   onOpen: () => open(item),
-                  onOpenWeb: item.hasNative && item.web != null ? () => openWeb(item) : null,
+                  onOpenWeb: OrkestFeatures.dshWeb && item.hasNative && item.web != null ? () => openWeb(item) : null,
                 ),
             ],
           ),

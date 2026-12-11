@@ -10,9 +10,14 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../orkest/features.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-enum AppMode { work, companion, tavern }
+enum AppMode {
+  work, companion, tavern;
+
+  bool get available => this != tavern || OrkestFeatures.localEngine;
+}
 
 class AppModeState {
   const AppModeState({this.startup = AppMode.work, this.loaded = false});
@@ -35,7 +40,8 @@ class AppModeController extends Notifier<AppModeState> {
     var startup = AppMode.work;
     try {
       final prefs = await SharedPreferences.getInstance();
-      startup = AppMode.values.asNameMap()[prefs.getString(key)] ?? AppMode.work;
+      final saved = AppMode.values.asNameMap()[prefs.getString(key)];
+      if (saved != null && saved.available) startup = saved;
     } catch (_) {
       // No preferences backend (tests) or an unreadable store: 工作.
     }
@@ -44,6 +50,7 @@ class AppModeController extends Notifier<AppModeState> {
   }
 
   Future<void> setStartup(AppMode mode) async {
+    if (!mode.available) return;
     state = AppModeState(startup: mode, loaded: true);
     try {
       final prefs = await SharedPreferences.getInstance();

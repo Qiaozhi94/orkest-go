@@ -35,8 +35,11 @@ class QuickPanelController extends Notifier<QuickPanelPrefs> {
   @override
   QuickPanelPrefs build() {
     _loaded = _load();
-    return const QuickPanelPrefs();
+    return QuickPanelPrefs(items: _available(QuickPanelPrefs.defaultItems));
   }
+
+  List<DrawerDestination> _available(Iterable<DrawerDestination> items) =>
+      List.unmodifiable(items.where((item) => item.available));
 
   Future<void> _load() async {
     try {
@@ -46,9 +49,9 @@ class QuickPanelController extends Notifier<QuickPanelPrefs> {
       state = QuickPanelPrefs(
         swipe: prefs.getBool(swipeKey) ?? true,
         // An id no destination answers to (one that was removed) is dropped.
-        items: stored == null
+        items: _available(stored == null
             ? QuickPanelPrefs.defaultItems
-            : {for (final id in stored) ?DrawerDestination.values.asNameMap()[id]}.toList(),
+            : {for (final id in stored) ?DrawerDestination.values.asNameMap()[id]}),
       );
     } catch (_) {
       // No preferences backend: the defaults, for this run.
@@ -71,9 +74,10 @@ class QuickPanelController extends Notifier<QuickPanelPrefs> {
   Future<void> setItems(List<DrawerDestination> items) async {
     await _loaded;
     if (!ref.mounted) return;
-    state = state.copyWith(items: List.unmodifiable(items));
+    final available = _available(items);
+    state = state.copyWith(items: available);
     try {
-      await (await SharedPreferences.getInstance()).setStringList(itemsKey, [for (final d in items) d.name]);
+      await (await SharedPreferences.getInstance()).setStringList(itemsKey, [for (final d in available) d.name]);
     } catch (_) {
       // Kept for this run only.
     }

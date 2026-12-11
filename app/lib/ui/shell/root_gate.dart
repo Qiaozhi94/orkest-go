@@ -32,6 +32,7 @@ import '../theme/theme.dart';
 import '../web/mode_home.dart';
 import 'brand_mark.dart';
 import 'usage_upgrade_notice.dart';
+import '../../orkest/features.dart';
 import '../../orkest/local_engine.dart';
 
 /// Where a launch should start, given what is installed and configured.
@@ -331,6 +332,30 @@ class _RootGateState extends ConsumerState<RootGate> {
 
   @override
   Widget build(BuildContext context) {
+    if (!OrkestFeatures.localEngine) {
+      final loaded = ref.watch(settingsProvider.select((settings) => settings.loaded));
+      // Start restoring the saved remote host in parallel with the settings.
+      ref.read(activeHostProvider);
+      if (!loaded) return const _Splash();
+      if (!_launchReady) {
+        _launchReady = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          StartupTrace.mark('first page');
+          final launch = LaunchController.active.value;
+          if (launch == null) return StartupTrace.finished();
+          launch.ready(waitsForEngine: false);
+        });
+      }
+      final active = ref.watch(activeHostProvider);
+      return FutureBuilder<void>(
+        future: ref.read(activeHostProvider.notifier).ready,
+        builder: (context, host) {
+          if (host.connectionState != ConnectionState.done) return const _Splash();
+          if (active.isLocal) return const RemoteScreen();
+          return widget.home ?? const ModeHome();
+        },
+      );
+    }
     ref.watch(automaticDiagnosticsProvider);
     final settings = ref.watch(settingsProvider);
     final runtime = ref.watch(localRuntimeProvider.select((s) => (status: s.status, loaded: s.loaded)));

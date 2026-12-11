@@ -101,6 +101,11 @@ class _HomeShellState extends ConsumerState<HomeShell> with RestorationMixin {
             _nav.select(Surface.inbox, InboxSelection(itemId, answer: true));
           }
         }));
+      case ActivityLink():
+        _links.take();
+        if (link.hostId != widget.slot.profile.hostId) return;
+        if (tierOf(MediaQuery.sizeOf(context)) == WindowTier.glance) ref.read(coverGateProvider).block();
+        unawaited(_openActivity(current, link));
       case StartTaskLink():
         _links.take();
         if (_navigatorKey.currentState == null) return;
@@ -110,6 +115,27 @@ class _HomeShellState extends ConsumerState<HomeShell> with RestorationMixin {
           _nav.clear(_nav.surface);
           _nav.surface = Surface.tasks;
         }));
+    }
+  }
+
+  Future<void> _openActivity(CurrentHost current, ActivityLink link) async {
+    if (!await _popToShell() || !mounted || !identical(current.slot, widget.slot)) return;
+    final rooms = current.lists?.rooms;
+    if (rooms == null) return;
+    switch (link.kind) {
+      case ActivityTargetKind.room:
+        final row = rooms.rows.where((row) => row['roomId'] == link.id).firstOrNull;
+        final title = row?['title'] as String? ?? '';
+        _nav.select(Surface.sessions, RoomSelection(link.id, title: title, rowKey: 'room-row:${link.id}'));
+      case ActivityTargetKind.session:
+        final refusal = await rooms.native.recheck(link.id);
+        if (!mounted || !identical(current.slot, widget.slot)) return;
+        if (refusal != null) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(refusal)));
+          return;
+        }
+        final row = rooms.nativeRows.where((row) => row.id == link.id).firstOrNull;
+        _nav.select(Surface.sessions, DshSelection(link.id, title: row?.title ?? '', rowKey: 'session-row:${link.id}'));
     }
   }
 

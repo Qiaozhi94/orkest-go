@@ -5,6 +5,11 @@
 // 继续按上游行为测试那段代码；Orkest 的测试（test/orkest/features_test.dart）断言缺省全部关闭、入口不出现。
 // 不得在 lib/ 里给它们赋值（同一测试的结构断言）。
 abstract final class OrkestFeatures {
+  /// The Orkest distribution is a native remote client. The upstream
+  /// harness can still exercise the removed surfaces through its tests.
+  static bool localEngine = false;
+  static bool dshWeb = false;
+
   /// B11：作者托管服务器（dsh.r2049.cn）的浏览器 / 第三方账号登录。自建服务器的邮箱登录（B12）保留。
   static bool hostedRemoteLogin = false;
 
@@ -45,6 +50,8 @@ abstract final class OrkestFeatures {
   /// 测试用：恢复正式运行时的缺省（R-012 各项关闭、Orkest 新增界面打开）。
   static void resetForTest() {
     orkestAdditions = true;
+    localEngine = false;
+    dshWeb = false;
     hostedRemoteLogin = false;
     remoteWebConsole = false;
     remoteDshWeb = false;
@@ -61,6 +68,8 @@ abstract final class OrkestFeatures {
   /// 测试用：上游功能测试按上游行为跑（R-012 各项打开、Orkest 新增界面关闭）。
   static void enableAllForUpstreamTests() {
     orkestAdditions = false;
+    localEngine = true;
+    dshWeb = true;
     hostedRemoteLogin = true;
     remoteWebConsole = true;
     remoteDshWeb = true;
