@@ -20,7 +20,7 @@ class LocalModelBlocked implements Exception {
   String toString() => '本机识别器上次在这台手机上异常退出，已停用；可在「设置 › 语音」删除模型后重新下载再试';
 }
 
-class SherpaVoiceModel extends ChangeNotifier implements ManagedVoiceModel {
+class SherpaVoiceModel extends ChangeNotifier implements ManagedVoiceModel, LiveLocalVoiceModel {
   SherpaVoiceModel(Directory directory, {StreamingAsrModelManifest manifest = streamingAsrDefaultManifest, StreamingAsr Function()? asr})
       : _store = StreamingAsrModelStore(directory, manifest: manifest),
         _newAsr = asr ?? StreamingAsr.new;
@@ -110,7 +110,17 @@ class SherpaVoiceModel extends ChangeNotifier implements ManagedVoiceModel {
   }
 
   @override
-  Future<String> transcribe(Uint8List pcm16k) async {
+  Future<String> transcribe(Uint8List pcm16k) => transcribeLive(_frames(pcm16k), (_) {});
+
+  static Stream<Uint8List> _frames(Uint8List pcm16k) async* {
+    for (var at = 0; at < pcm16k.length; at += 3200) {
+      final end = (at + 3200).clamp(0, pcm16k.length);
+      yield Uint8List.sublistView(pcm16k, at, end.isOdd ? end - 1 : end);
+    }
+  }
+
+  @override
+  Future<String> transcribeLive(Stream<Uint8List> pcm16k, void Function(String) onPartial) async {
     final model = _installed;
     if (model == null) throw StateError('本机识别模型还没下载');
     final trial = _store.trial;
@@ -121,16 +131,15 @@ class SherpaVoiceModel extends ChangeNotifier implements ManagedVoiceModel {
     final parts = <String>[];
     final sub = asr.events.listen((e) {
       if (e is StreamingAsrFinal && e.text.isNotEmpty) parts.add(e.text);
+      if (e is StreamingAsrPartial) onPartial(joinParts([...parts, e.text]));
     });
     final proving = !trial.proven;
     try {
       await prepared;
       if (proving) trial.begin();
       await _serial(() async {
-        // 整段分块喂入（0.1 s 一块），每块等它解码完（feed 的队列上限只防实时流落后，这里不会触到）。
-        for (var at = 0; at < pcm16k.length; at += 3200) {
-          final end = at + 3200 > pcm16k.length ? pcm16k.length : at + 3200;
-          await asr.feed(Uint8List.sublistView(pcm16k, at, end.isOdd ? end - 1 : end));
+        await for (final frame in pcm16k) {
+          await asr.feed(frame);
         }
         await asr.stop();
       });

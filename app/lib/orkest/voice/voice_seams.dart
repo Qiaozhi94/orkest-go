@@ -28,10 +28,47 @@ abstract interface class VoiceRecorder {
 
 /// 系统听写（Android `SpeechRecognizer`）：它自己录音，松开后给出最终文本。没有麦克风权限时 [start] 抛 [VoicePermissionDenied]。
 abstract interface class SystemDictation {
+  /// 无可用的默认服务时抛 [DefaultRecognizerUnavailable]，以区别其他不可用原因。
   Future<bool> available();
   Future<void> start();
   Future<String> stop();
   Future<void> cancel();
+}
+
+sealed class VoiceCaptureUpdate {
+  const VoiceCaptureUpdate();
+}
+
+final class VoiceCaptureSpeech extends VoiceCaptureUpdate {
+  const VoiceCaptureSpeech();
+}
+
+final class VoiceCaptureEnd extends VoiceCaptureUpdate {
+  const VoiceCaptureEnd();
+}
+
+final class VoiceCaptureText extends VoiceCaptureUpdate {
+  const VoiceCaptureText(this.text);
+  final String text;
+}
+
+final class VoiceCapturePcm extends VoiceCaptureUpdate {
+  const VoiceCapturePcm(this.bytes);
+  final Uint8List bytes;
+}
+
+abstract interface class LiveVoiceRecorder implements VoiceRecorder {
+  Stream<VoiceCaptureUpdate> get updates;
+  Future<bool> startLive({required bool streamPcm});
+}
+
+abstract interface class LiveSystemDictation implements SystemDictation {
+  Stream<VoiceCaptureUpdate> get updates;
+  Future<void> startLive();
+}
+
+abstract interface class LiveLocalVoiceModel implements LocalVoiceModel {
+  Future<String> transcribeLive(Stream<Uint8List> pcm16k, void Function(String) onPartial);
 }
 
 /// 本机离线识别模型：[ready] = 已下载且逐个文件 sha256 校验通过；[sizeBytes] 供首次使用前的下载提示显示大小。
@@ -76,6 +113,11 @@ class VoiceSeams {
         local: const MissingVoiceModel(),
         cloud: const OfflineCloudSpeech(),
       );
+}
+
+/// 系统没有配置可用的默认语音识别服务。
+class DefaultRecognizerUnavailable implements Exception {
+  const DefaultRecognizerUnavailable();
 }
 
 /// 没有麦克风权限（用户拒绝，或「不再询问」后只能去系统设置）。

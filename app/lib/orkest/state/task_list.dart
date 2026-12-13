@@ -136,6 +136,8 @@ class TaskListModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _rows = const [];
+    _loaded = false;
     writes.dispose();
     unawaited(_sub.cancel());
     super.dispose();

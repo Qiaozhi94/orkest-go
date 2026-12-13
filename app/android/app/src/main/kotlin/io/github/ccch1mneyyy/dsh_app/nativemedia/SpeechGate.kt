@@ -17,6 +17,7 @@ import kotlin.math.sqrt
 class SpeechGate(
     private val echoCancelled: Boolean = true,
     override var pause: TurnPause = TurnPause.NORMAL,
+    private val endSilenceMilliseconds: Int? = null,
 ) : TurnGate {
     enum class Edge { NONE, START, END }
 
@@ -68,7 +69,7 @@ class SpeechGate(
         // Speaking: over when it stays below the start threshold less the hysteresis.
         if (levelDb < start - HYSTERESIS_DB) {
             quietMs += FRAME_MS
-            if (quietMs >= pause.hangoverMs) {
+            if (quietMs >= (endSilenceMilliseconds ?: pause.hangoverMs)) {
                 speaking = false
                 quietMs = 0
                 return Edge.END

@@ -8,6 +8,7 @@ import '../../../ui/theme/app_icons.dart';
 import '../../../ui/theme/shapes.dart';
 import '../../../ui/theme/glass.dart';
 import '../../state/inbox.dart';
+import '../../state/input_answers.dart';
 import '../adaptive/nav_scope.dart';
 import 'inbox_cards.dart';
 import '../widgets/framed_page.dart';
@@ -55,14 +56,7 @@ class _AnswerPageState extends State<AnswerPage> {
             final busy = r != null && r.state != ResultState.bad;
             final blocked = live == null ? '已处理' : blockedOf(widget.model);
             final disabled = blocked != null || busy;
-            String idOf(Map<String, Object?> q, int n) => q['id'] as String? ?? '$n';
-            bool answered(Map<String, Object?> q, int n) {
-              final opts = (q['options'] as List?) ?? const [];
-              if (opts.isEmpty) return (_text[idOf(q, n)]?.text.trim() ?? '').isNotEmpty;
-              return (_picked[idOf(q, n)] ?? const {}).isNotEmpty;
-            }
-
-            final complete = qs.isNotEmpty && [for (var n = 0; n < qs.length; n++) answered(qs[n], n)].every((b) => b);
+            final answers = inputAnswersOf(qs, _picked, (id) => _text[id]?.text ?? '');
             final theme = Theme.of(context);
             return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               if (live == null)
@@ -72,7 +66,7 @@ class _AnswerPageState extends State<AnswerPage> {
                 child: Text(it.title, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
               ),
               if (qs.isEmpty) Padding(padding: const EdgeInsets.fromLTRB(24, 0, 24, 8), child: Text(it.input?.message ?? it.entry.summary)),
-              for (var n = 0; n < qs.length; n++) _question(qs[n], idOf(qs[n], n), disabled),
+              for (var n = 0; n < qs.length; n++) _question(qs[n], inputQuestionId(qs[n], n), disabled),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                 child: cardKeys(
@@ -80,14 +74,7 @@ class _AnswerPageState extends State<AnswerPage> {
                   left: const Text('跳过'),
                   onLeft: disabled ? null : () => widget.model.answerInput(it, skip: true),
                   right: const Text('提交回答'),
-                  onRight: disabled || !complete
-                      ? null
-                      : () => widget.model.answerInput(it, skip: false, answers: {
-                            for (var n = 0; n < qs.length; n++)
-                              idOf(qs[n], n): ((qs[n]['options'] as List?) ?? const []).isEmpty
-                                  ? _text[idOf(qs[n], n)]!.text.trim()
-                                  : (qs[n]['multiSelect'] == true ? _picked[idOf(qs[n], n)]!.toList() : _picked[idOf(qs[n], n)]!.first),
-                          }),
+                  onRight: disabled || answers == null ? null : () => widget.model.answerInput(it, skip: false, answers: answers),
                 ),
               ),
               if (r != null) Padding(padding: const EdgeInsets.symmetric(horizontal: 24), child: ResultRow(r)),
@@ -101,11 +88,9 @@ class _AnswerPageState extends State<AnswerPage> {
   String _draftKey(String questionId) => 'answer:${widget.itemId}/$questionId';
 
   Widget _question(Map<String, Object?> q, String id, bool disabled) {
-    final opts = ((q['options'] as List?) ?? const []).cast<Map>();
+    final opts = inputOptions(q);
     final multi = q['multiSelect'] == true;
     final picked = _picked.putIfAbsent(id, () => {});
-    // 提交选项 id（与桌面 question-model.ts answersOf 一致）；没有 id 的旧形状退回用标签。
-    String valueOf(Map o) => (o['id'] as String?) ?? (o['label'] as String);
     final title = q['question'] as String? ?? '';
     if (opts.isEmpty) {
       return Padding(
@@ -136,8 +121,8 @@ class _AnswerPageState extends State<AnswerPage> {
       child: ListPageCard(title: title, children: [
         for (final o in opts)
           ListPageRow(
-            icon: picked.contains(valueOf(o)) ? (multi ? AppIcons.checkboxOn : AppIcons.radioOn) : (multi ? AppIcons.checkboxOff : AppIcons.radioOff),
-            iconColor: picked.contains(valueOf(o)) ? Theme.of(context).colorScheme.primary : null,
+            icon: picked.contains(inputOptionId(o)) ? (multi ? AppIcons.checkboxOn : AppIcons.radioOn) : (multi ? AppIcons.checkboxOff : AppIcons.radioOff),
+            iconColor: picked.contains(inputOptionId(o)) ? Theme.of(context).colorScheme.primary : null,
             title: o['label'] as String,
             subtitle: o['description'] as String?,
             subtitleMaxLines: 2,
@@ -145,7 +130,7 @@ class _AnswerPageState extends State<AnswerPage> {
             onTap: disabled
                 ? null
                 : () => setState(() {
-                      final v = valueOf(o);
+                      final v = inputOptionId(o);
                       if (multi) {
                         picked.contains(v) ? picked.remove(v) : picked.add(v);
                       } else {

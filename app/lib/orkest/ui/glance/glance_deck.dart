@@ -53,6 +53,7 @@ class GlanceCard {
     this.comboLabel,
     this.dsh,
     this.startedDispatchId,
+    this.latestDispatchId,
   });
 
   /// Orkest 会话为 `roomId`，dsh 会话为 `sessionId`。
@@ -89,6 +90,7 @@ class GlanceCard {
 
   /// 外屏刚派出的那次派工（「停止」即取消它）。
   final String? startedDispatchId;
+  final String? latestDispatchId;
 
   bool get isDsh => kind == GlanceKind.dsh;
   bool get isTask => kind == GlanceKind.task;
@@ -124,6 +126,7 @@ class CoverMarks {
 
   /// 外屏上停过的：id → 时刻毫秒。之后出现的等你 / 出错照常显示；外屏再发消息即清除。
   final Map<String, int> stopped = {};
+  final Map<String, String> stoppedDispatch = {};
 
   /// 左滑归档、还在 4 s 撤销窗口里的（先从列表里拿走，到点才发给 Host）。
   final Set<String> hidden = {};
@@ -244,22 +247,24 @@ List<GlanceCard> glanceCardsOf({
     if (marks != null && marks.hidden.contains(e.key)) continue;
     final c = e.value;
     final a = acc[e.key];
-    final stoppedAt = marks?.stopped[e.key];
+    final latestDispatchId = roomById[e.key]?['latestDispatchId'] as String?;
+    final stoppedDispatchId = marks?.stoppedDispatch[e.key];
+    final stoppedAt = latestDispatchId == null || latestDispatchId == stoppedDispatchId ? marks?.stopped[e.key] : null;
     // 停过之后：此前的等你 / 出错 / 状态未知随这一轮作废，只认之后出现的。
     bool after(InboxItem? i) => i != null && (stoppedAt == null || i.at.millisecondsSinceEpoch > stoppedAt);
     final pending = [...?a?.pending.where(after)]..sort(_needOrder);
-    final started = marks?.started[e.key];
+    final started = known.contains(e.key) ? null : marks?.started[e.key];
     final GlanceTone tone;
     if (pending.isNotEmpty) {
       tone = GlanceTone.wait;
     } else if (after(a?.failure)) {
       tone = GlanceTone.error;
-    } else if (stoppedAt != null) {
+    } else if (after(a?.unknown)) {
+      tone = GlanceTone.unknown;
+    } else if (stoppedAt != null && (!c.inFlight || c.last <= stoppedAt)) {
       tone = GlanceTone.stopped;
     } else if (started != null && !c.inFlight) {
       tone = GlanceTone.start;
-    } else if (a?.unknown != null) {
-      tone = GlanceTone.unknown;
     } else if (c.open && c.inFlight) {
       tone = GlanceTone.run;
     } else {
@@ -283,13 +288,14 @@ List<GlanceCard> glanceCardsOf({
         open: c.open,
         comboLabel: c.combo,
         startedDispatchId: started?.dispatchId,
+        latestDispatchId: latestDispatchId,
       ),
     );
   }
   for (final d in dsh) {
     if (marks != null && marks.hidden.contains(d.id)) continue;
     final stoppedAt = marks?.stopped[d.id];
-    final tone = stoppedAt != null && (!d.running || d.lastActivityAt <= stoppedAt)
+    final tone = stoppedAt != null && d.lastActivityAt <= stoppedAt
         ? GlanceTone.stopped
         : (d.running ? GlanceTone.run : GlanceTone.done);
     out.add(GlanceCard(id: d.id, kind: GlanceKind.dsh, title: d.title, tone: tone, lastActivityAt: d.lastActivityAt, dsh: d));

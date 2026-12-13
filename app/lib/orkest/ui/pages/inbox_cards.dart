@@ -4,12 +4,14 @@ import 'package:dsh_app/ui/common/app_dialog.dart';
 import 'package:dsh_app/ui/common/app_sheet.dart';
 import 'package:dsh_app/ui/common/sheet_title_bar.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../ui/chat/widgets/approval_card.dart' show CommandWell;
 import '../../../ui/chat/widgets/chat_card.dart';
 import '../../../ui/theme/app_icons.dart';
 import '../../../ui/theme/theme.dart';
 import '../../api/orkest_api.dart';
+import '../../app/services.dart';
 import '../../security/action_policy.dart';
 import '../../state/inbox.dart';
 import '../style.dart';
@@ -108,7 +110,7 @@ class _CardShell extends StatelessWidget {
         title: title,
         tone: tone,
         titleMaxLines: 3,
-        trailing: at == null || c.maxWidth < 160 ? null : Text(ago(at!), style: Theme.of(context).textTheme.bodySmall?.copyWith(color: DshColors.of(context).textTertiary)),
+        trailing: at == null || c.maxWidth < 160 ? null : Text(ago(at!, ProviderScope.containerOf(context, listen: false).read(servicesProvider).clock()), style: Theme.of(context).textTheme.bodySmall?.copyWith(color: DshColors.of(context).textTertiary)),
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(ChatCard.inset, 0, ChatCard.inset, ChatCard.inset),

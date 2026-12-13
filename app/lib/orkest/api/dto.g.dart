@@ -382,6 +382,7 @@ const DispatchRecommendationSourceValues = <String>{"capability", "coordinator",
 
 extension type const ExecutionAnswer(Map<String, Object?> json) {
   String? get code => json["code"] == null ? null : json["code"] as String;
+  String? get detail => json["detail"] == null ? null : json["detail"] as String;
   String? get handoffBlockRejected => json["handoffBlockRejected"] == null ? null : json["handoffBlockRejected"] as String;
   String get kind => json["kind"] as String;
   String? get model => json["model"] == null ? null : json["model"] as String;
@@ -609,6 +610,7 @@ const ProjectRepoViewStatusValues = <String>{"available", "missing"};
 
 extension type const ProjectView(Map<String, Object?> json) {
   String get createdAt => json["created_at"] as String;
+  String? get deletedAt => json["deleted_at"] == null ? null : json["deleted_at"] as String;
   String? get description => json["description"] == null ? null : json["description"] as String;
   String? get icon => json["icon"] == null ? null : json["icon"] as String;
   Map<String, Object?>? get primary => json["primary"] == null ? null : json["primary"] as Map<String, Object?>;
@@ -709,6 +711,7 @@ extension type const Room(Map<String, Object?> json) {
   String get createdAt => json["created_at"] as String;
   String? get endReason => json["end_reason"] == null ? null : json["end_reason"] as String;
   String? get endedAt => json["ended_at"] == null ? null : json["ended_at"] as String;
+  String? get leadParticipantId => json["lead_participant_id"] == null ? null : json["lead_participant_id"] as String;
   String? get linkedAt => json["linked_at"] == null ? null : json["linked_at"] as String;
   bool? get pinned => json["pinned"] == null ? null : json["pinned"] as bool;
   String? get projectId => json["project_id"] == null ? null : json["project_id"] as String;
@@ -717,10 +720,12 @@ extension type const Room(Map<String, Object?> json) {
   String get state => json["state"] as String;
   String? get taskId => json["task_id"] == null ? null : json["task_id"] as String;
   String get title => json["title"] as String;
+  String? get titleSource => json["title_source"] == null ? null : json["title_source"] as String;
 }
 const RoomApprovalTierValues = <String>{"auto", "standard", "strict"};
 const RoomEndReasonValues = <String>{"task_lifecycle", "user"};
 const RoomStateValues = <String>{"active", "ended"};
+const RoomTitleSourceValues = <String>{"automatic", "fallback", "manual"};
 
 extension type const RoomListRow(Map<String, Object?> json) {
   String? get approvalTier => json["approvalTier"] == null ? null : json["approvalTier"] as String;
@@ -728,9 +733,11 @@ extension type const RoomListRow(Map<String, Object?> json) {
   Map<String, Object?>? get closing => json["closing"] == null ? null : json["closing"] as Map<String, Object?>;
   String get createdAt => json["createdAt"] as String;
   String? get endReason => json["endReason"] == null ? null : json["endReason"] as String;
+  bool? get hasRunningExecution => json["hasRunningExecution"] == null ? null : json["hasRunningExecution"] as bool;
   bool get inFlight => json["inFlight"] as bool;
   String get lastActivityAt => json["lastActivityAt"] as String;
   Map<String, Object?>? get lastCombo => json["lastCombo"] == null ? null : json["lastCombo"] as Map<String, Object?>;
+  String? get latestDispatchId => json["latestDispatchId"] == null ? null : json["latestDispatchId"] as String;
   bool get pinned => json["pinned"] as bool;
   String? get projectId => json["projectId"] == null ? null : json["projectId"] as String;
   String? get projectTitle => json["projectTitle"] == null ? null : json["projectTitle"] as String;
@@ -1042,12 +1049,14 @@ extension type const Task(Map<String, Object?> json) {
   bool get starred => json["starred"] as bool;
   String get taskId => json["task_id"] as String;
   String? get title => json["title"] == null ? null : json["title"] as String;
+  String? get titleSource => json["title_source"] == null ? null : json["title_source"] as String;
   String get updatedAt => json["updated_at"] as String;
   String get workState => json["work_state"] as String;
 }
 const TaskApprovalTierValues = <String>{"auto", "standard", "strict"};
 const TaskArchivedFromValues = <String>{"closed", "open"};
 const TaskLifecycleValues = <String>{"archived", "closed", "open"};
+const TaskTitleSourceValues = <String>{"automatic", "fallback", "manual"};
 const TaskWorkStateValues = <String>{"active", "blocked", "failed", "idle", "queued", "waiting"};
 
 extension type const TaskListRow(Map<String, Object?> json) {

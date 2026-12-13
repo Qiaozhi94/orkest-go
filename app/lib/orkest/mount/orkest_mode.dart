@@ -27,6 +27,7 @@ import '../ui/glance/cover_gate.dart';
 import '../ui/pages/settings_page.dart';
 import '../ui/shell/home_shell.dart' as atelier;
 import '../ui/shell/shell_hooks.dart';
+import '../ui/widgets/conn_banner.dart';
 
 export '../app/boot.dart';
 
@@ -129,18 +130,25 @@ class OrkestMountedState extends ConsumerState<OrkestMounted> with WidgetsBindin
       // 速览档（外屏、宽高都小的分屏小窗）只显示外屏界面，主界面留在树上但不可见（FR-019，Q-024）。
       child: CoverGate(
         rootNavigator: _rootNavigator,
-        child: NavigatorPopHandler(
-          onPopWithResult: (_) => _rootNavigator.currentState?.maybePop(),
-          child: Navigator(
-            key: _rootNavigator,
-            // 不设这个，路由子树的恢复桶为空：主壳的 RestorationMixin 与推进来的页面都不恢复（NFR-007）。
-            restorationScopeId: 'atelier-nav',
-            observers: [_coverObserver],
-            // 带上 settings（名字是 '/'）：可恢复的导航器要求初始路由有名字。
-            onGenerateRoute: (settings) => MaterialPageRoute<void>(
-              settings: settings,
-              // 主壳是 dsh-go 的抽屉 + 首页（T062 / T063）：它自带更新检查与外来分享的宿主，不再另挂。
-              builder: (_) => atelier.HomeShell(slot: widget.slot),
+        child: ValueListenableBuilder(
+          valueListenable: widget.slot.state,
+          builder: (context, _, child) {
+            if (!widget.slot.snapshotsRevoked) return child!;
+            return Scaffold(body: SafeArea(child: OrkestConnBanner(slot: widget.slot)));
+          },
+          child: NavigatorPopHandler(
+            onPopWithResult: (_) => _rootNavigator.currentState?.maybePop(),
+            child: Navigator(
+              key: _rootNavigator,
+              // 不设这个，路由子树的恢复桶为空：主壳的 RestorationMixin 与推进来的页面都不恢复（NFR-007）。
+              restorationScopeId: 'atelier-nav',
+              observers: [_coverObserver],
+              // 带上 settings（名字是 '/'）：可恢复的导航器要求初始路由有名字。
+              onGenerateRoute: (settings) => MaterialPageRoute<void>(
+                settings: settings,
+                // 主壳是 dsh-go 的抽屉 + 首页（T062 / T063）：它自带更新检查与外来分享的宿主，不再另挂。
+                builder: (_) => atelier.HomeShell(slot: widget.slot),
+              ),
             ),
           ),
         ),

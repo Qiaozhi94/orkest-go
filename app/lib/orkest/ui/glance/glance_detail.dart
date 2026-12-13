@@ -18,6 +18,7 @@ import '../../state/room.dart';
 import '../adaptive/nav_state.dart';
 import 'cover_gate.dart';
 import 'glance_deck.dart';
+import 'glance_answer_form.dart';
 import 'glance_home.dart';
 import 'glance_layout.dart';
 import 'glance_palette.dart';
@@ -160,7 +161,14 @@ class _GlanceDetailState extends State<GlanceDetail> {
     final outputs = outputsOf(room);
     final recent = recentOf(room);
     final arts = _artifactsOf(c, room);
-    final input = c.asks.where((i) => i.input != null).firstOrNull;
+    final inputs = c.asks.where((item) => item.input != null).toList();
+    bool needsForm(InboxItem item) {
+      final questions = item.questions;
+      final first = questions.firstOrNull;
+      return questions.length > 1 || first?['multiSelect'] == true ||
+          (inputs.length > 1 && questions.isNotEmpty && (first?['options'] as List? ?? const []).isEmpty);
+    }
+    final input = inputs.length == 1 && !needsForm(inputs.single) ? inputs.single : null;
     Widget block(Widget child, {Key? key}) => Container(
       key: key,
       margin: const EdgeInsets.only(bottom: 8),
@@ -241,7 +249,9 @@ class _GlanceDetailState extends State<GlanceDetail> {
       for (final it in c.asks)
         block(
           key: Key('glance-pending:${it.id}'),
-          GlanceAsk(
+          it.input != null && needsForm(it) && inbox != null
+              ? GlanceAnswerForm(key: ValueKey(it.id), item: it, inbox: inbox, voice: g.voice, blocked: blocked)
+              : GlanceAsk(
             item: it,
             onCard: false,
             blocked: blocked,
@@ -354,6 +364,7 @@ class _GlanceDetailState extends State<GlanceDetail> {
           child: GlanceComposer(
             voice: g.voice,
             draftKey: c.id,
+            targetKey: input == null ? '${c.kind.name}:${c.id}' : 'answer:${input.id}',
             target: target,
             blocked: blocked,
             result: _sent[c.id] ?? room?.sendResult?.text,

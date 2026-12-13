@@ -2095,6 +2095,9 @@
             "code": {
               "type": "string"
             },
+            "detail": {
+              "type": "string"
+            },
             "kind": {
               "const": "failed"
             },
@@ -3076,6 +3079,9 @@
         "created_at": {
           "type": "string"
         },
+        "deleted_at": {
+          "type": "string"
+        },
         "description": {
           "type": "string"
         },
@@ -3607,6 +3613,9 @@
         "ended_at": {
           "type": "string"
         },
+        "lead_participant_id": {
+          "type": "string"
+        },
         "linked_at": {
           "type": "string"
         },
@@ -3633,6 +3642,13 @@
         },
         "title": {
           "type": "string"
+        },
+        "title_source": {
+          "enum": [
+            "automatic",
+            "fallback",
+            "manual"
+          ]
         }
       },
       "required": [
@@ -3676,6 +3692,9 @@
             "user"
           ]
         },
+        "hasRunningExecution": {
+          "type": "boolean"
+        },
         "inFlight": {
           "type": "boolean"
         },
@@ -3696,6 +3715,9 @@
             "comboRef",
             "label"
           ]
+        },
+        "latestDispatchId": {
+          "type": "string"
         },
         "pinned": {
           "type": "boolean"
@@ -3997,6 +4019,9 @@
                 "ended_at": {
                   "type": "string"
                 },
+                "lead_participant_id": {
+                  "type": "string"
+                },
                 "linked_at": {
                   "type": "string"
                 },
@@ -4023,6 +4048,13 @@
                 },
                 "title": {
                   "type": "string"
+                },
+                "title_source": {
+                  "enum": [
+                    "automatic",
+                    "fallback",
+                    "manual"
+                  ]
                 }
               },
               "required": [
@@ -5010,6 +5042,28 @@
           "items": {
             "type": "object",
             "properties": {
+              "auth": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "enum": [
+                      "api_key",
+                      "cli_login"
+                    ]
+                  },
+                  "state": {
+                    "enum": [
+                      "signed_in",
+                      "signed_out",
+                      "unknown"
+                    ]
+                  }
+                },
+                "required": [
+                  "mode",
+                  "state"
+                ]
+              },
               "displayName": {
                 "type": "string"
               },
@@ -5321,6 +5375,13 @@
         },
         "title": {
           "type": "string"
+        },
+        "title_source": {
+          "enum": [
+            "automatic",
+            "fallback",
+            "manual"
+          ]
         },
         "updated_at": {
           "type": "string"
@@ -5675,6 +5736,18 @@
     "params.orkestDispatch.startTask": {
       "title": "params.orkestDispatch.startTask",
       "$ref": "#/$defs/StartTaskInput"
+    },
+    "params.orkestDispatch.stop": {
+      "title": "params.orkestDispatch.stop",
+      "type": "object",
+      "properties": {
+        "dispatchId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "dispatchId"
+      ]
     },
     "params.orkestProjection.actionInbox": {
       "title": "params.orkestProjection.actionInbox",
@@ -6066,6 +6139,10 @@
         "room",
         "task"
       ]
+    },
+    "returns.orkestDispatch.stop": {
+      "title": "returns.orkestDispatch.stop",
+      "$ref": "#/$defs/Dispatch"
     },
     "returns.orkestProjection.actionInbox": {
       "title": "returns.orkestProjection.actionInbox",

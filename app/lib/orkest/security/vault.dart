@@ -49,6 +49,14 @@ class Vault {
   Future<void> write(String hostId, String name, String value) => _store.write(_key(hostId, name), value);
   Future<void> delete(String hostId, String name) => _store.delete(_key(hostId, name));
 
+  Future<Set<String>> hostsWith(String name) async {
+    final suffix = '/$name';
+    return {
+      for (final key in await _store.keys())
+        if (key.startsWith('host/') && key.endsWith(suffix)) key.substring(5, key.length - suffix.length),
+    };
+  }
+
   /// 删掉这个 Host 的全部秘密（移除 Host、「退出并清除」）。
   Future<void> deleteHost(String hostId) async {
     final prefix = 'host/$hostId/';

@@ -1,12 +1,5 @@
-// 外屏的可用区与摄像头避让（F044 FR-019 / AC-025，定稿交互稿 AG-18「几何」、spec §7「外屏改版」第五 / 六版）。
-//
-// MIX Flip 2 外屏 371.7 × 428.3 dp；App 窗口是左列（外屏增强模组 MixFlip2Pill 下 249.2 × 419.1 dp，原厂 249.2 × 393.2 dp，
-// 缩放兼容 311 × 535 dp）；右上是系统原生卡片，右下是两颗镜头（模组在那里画药丸线）。药丸线、刻度与系统卡片属于系统 / 模组的
-// 装饰层，App 不画、也不去猜：只按系统真实报告的区域避让——
-//   1. 窗口里有系统报告的显示切口（`MediaQuery.displayFeaturesOf` 的 `DisplayFeatureType.cutout`，逻辑像素，落在右下半区）：
-//      内容区止于切口左边（原生铺满 372 dp 宽、`layoutInDisplayCutoutMode` 绘入右下矩形时；T048 真机验证）；
-//   2. 否则窗口里没有摄像头（左列窗口、缩放兼容窗口、分屏小窗）：内容区为整个窗口宽。
-// 上下的系统栏按 `MediaQuery.padding` 让开（模组下外屏应用顶部只留 30 px，原厂有一条状态栏）。
+// 外屏的可用区由窗口实际收到的系统 inset 和显示切口决定（F044 FR-019 / AC-025）。
+// 已裁好的左列、缩放兼容窗口和分屏小窗可能没有切口，直接使用剩余窗口。
 import 'dart:math' as math;
 import 'dart:ui' show DisplayFeature, DisplayFeatureType;
 
@@ -19,53 +12,73 @@ const glanceGap = 8.0;
 const glanceEdgeExclusion = 14.0;
 
 class GlanceGeometry {
-  const GlanceGeometry({required this.size, required this.contentWidth, this.camera});
-  final Size size;
+  const GlanceGeometry(this.safeRect, this.camera);
 
-  /// 内容区宽度（从窗口左边起）。
-  final double contentWidth;
-
-  /// 要避开的摄像头区（窗口坐标）；null = 窗口里没有摄像头。
+  final Rect safeRect;
   final Rect? camera;
+
+  double get contentWidth => safeRect.width;
 }
 
-/// 系统报告的、与窗口相交且落在右下半区的显示切口。
-Rect? coverCutoutOf(List<DisplayFeature> features, Size size) {
+GlanceGeometry glanceGeometryOf(
+  Size size, {
+  List<DisplayFeature> features = const [],
+  EdgeInsets insets = EdgeInsets.zero,
+}) {
   final window = Offset.zero & size;
-  for (final f in features) {
-    if (f.type != DisplayFeatureType.cutout) continue;
-    final b = f.bounds.intersect(window);
-    if (b.isEmpty || b.width <= 0 || b.height <= 0) continue;
-    if (b.right < size.width * 0.75 || b.bottom < size.height * 0.75) continue;
-    return b;
+  var safe = Rect.fromLTRB(
+    math.min(insets.left, size.width),
+    math.min(insets.top, size.height),
+    math.max(insets.left, size.width - insets.right).clamp(0.0, size.width),
+    math.max(insets.top, size.height - insets.bottom).clamp(0.0, size.height),
+  );
+  Rect? camera;
+  for (final feature in features) {
+    if (feature.type != DisplayFeatureType.cutout) continue;
+    final cutout = feature.bounds.intersect(window);
+    if (cutout.isEmpty) continue;
+    camera ??= cutout;
+    // 先扣系统 inset。切口已被系统让开的窗口无需再次收窄。
+    if (!safe.overlaps(cutout)) continue;
+    final regions = [
+      Rect.fromLTRB(safe.left, safe.top, math.max(safe.left, cutout.left - glanceGap), safe.bottom),
+      Rect.fromLTRB(math.min(safe.right, cutout.right + glanceGap), safe.top, safe.right, safe.bottom),
+      Rect.fromLTRB(safe.left, safe.top, safe.right, math.max(safe.top, cutout.top - glanceGap)),
+      Rect.fromLTRB(safe.left, math.min(safe.bottom, cutout.bottom + glanceGap), safe.right, safe.bottom),
+    ];
+    safe = regions.reduce((a, b) => b.width * b.height > a.width * a.height ? b : a);
   }
-  return null;
+  return GlanceGeometry(safe, camera);
 }
 
-GlanceGeometry glanceGeometryOf(Size size, {List<DisplayFeature> features = const []}) {
-  final cutout = coverCutoutOf(features, size);
-  if (cutout != null) return GlanceGeometry(size: size, contentWidth: math.max(160.0, cutout.left - glanceGap), camera: cutout);
-  return GlanceGeometry(size: size, contentWidth: size.width);
-}
+GlanceGeometry glanceGeometryOfContext(BuildContext context) => glanceGeometryOf(
+  MediaQuery.sizeOf(context),
+  features: MediaQuery.displayFeaturesOf(context),
+  insets: MediaQuery.paddingOf(context),
+);
 
-GlanceGeometry glanceGeometryOfContext(BuildContext context) => glanceGeometryOf(MediaQuery.sizeOf(context), features: MediaQuery.displayFeaturesOf(context));
-
-/// 外屏页面的外框：左对齐到内容区宽度，让开上下系统栏。
+/// 页面和浮层共用的窗口坐标。父页面还可能因为键盘而缩短高度。
 class GlanceFrame extends StatelessWidget {
-  const GlanceFrame({super.key, required this.child});
+  const GlanceFrame({super.key, required this.child, this.avoidKeyboard = false});
   final Widget child;
+  final bool avoidKeyboard;
 
   @override
   Widget build(BuildContext context) {
-    final geo = glanceGeometryOfContext(context);
-    final pad = MediaQuery.paddingOf(context);
-    return Align(
-      alignment: Alignment.topLeft,
-      child: SizedBox(
-        width: geo.contentWidth,
-        height: geo.size.height,
-        child: Padding(padding: EdgeInsets.only(top: pad.top, bottom: pad.bottom), child: child),
-      ),
+    final safe = glanceGeometryOfContext(context).safeRect;
+    final keyboardTop = avoidKeyboard
+        ? MediaQuery.sizeOf(context).height - MediaQuery.viewInsetsOf(context).bottom
+        : safe.bottom;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // 父布局可能已经随键盘缩小，取共同边界避免重复扣减。
+        final available = Rect.fromLTWH(0, 0, constraints.maxWidth, math.min(constraints.maxHeight, keyboardTop));
+        final bounds = safe.intersect(available);
+        if (bounds.isEmpty) return const SizedBox.shrink();
+        return Stack(
+          children: [Positioned.fromRect(rect: bounds, child: child)],
+        );
+      },
     );
   }
 }

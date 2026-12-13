@@ -247,11 +247,13 @@ class _GlanceRootState extends ConsumerState<GlanceRoot> with WidgetsBindingObse
   Widget build(BuildContext context) {
     final services = ref.watch(servicesProvider);
     final probe = services.cover;
+    final current = ref.watch(currentHostProvider);
+    final safe = glanceGeometryOfContext(context).safeRect;
     return Material(
       key: const Key('glance'),
       color: CoverPalette.of(context).bg,
       child: ListenableBuilder(
-        listenable: Listenable.merge([?probe]),
+        listenable: Listenable.merge([?probe, current]),
         builder: (context, _) => Stack(
           children: [
             Positioned.fill(
@@ -260,7 +262,7 @@ class _GlanceRootState extends ConsumerState<GlanceRoot> with WidgetsBindingObse
                 showHint: _showHint,
                 // App 根的 HeroController 属于根导航器，外屏导航器不共用。
                 child: HeroControllerScope.none(
-                  child: Navigator(
+                  child: current.snapshotsRevoked ? const GlanceNotice() : Navigator(
                     key: _navKey,
                     observers: [_observer],
                     initialRoute: '${glanceRoutePrefix}home',
@@ -269,12 +271,11 @@ class _GlanceRootState extends ConsumerState<GlanceRoot> with WidgetsBindingObse
                 ),
               ),
             ),
-            if (_hint)
+            if (_hint && safe.width > 24 && safe.height > 16)
               Positioned(
-                left: 12,
-                // 只在内容区里（不压系统报告的切口与它上方的系统卡片，见 [GlanceFrame]）。
-                right: MediaQuery.sizeOf(context).width - glanceGeometryOfContext(context).contentWidth + 12,
-                top: MediaQuery.paddingOf(context).top + 8,
+                left: safe.left + 12,
+                width: safe.width - 24,
+                top: safe.top + 8,
                 child: IgnorePointer(
                   child: Material(
                     key: const Key('glance-hint'),

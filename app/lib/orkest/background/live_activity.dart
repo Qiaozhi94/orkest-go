@@ -82,7 +82,7 @@ typedef _ActivityEntry = ({ActivityTargetKind kind, String id, String title, int
 LiveActivity? orkestActivityOf(String hostId, Iterable<RoomListRow> rooms, Iterable<NativeRow> sessions) {
   final entries = <_ActivityEntry>[
     for (final room in rooms)
-      if (room.inFlight && room.state == 'active' && room.archivedAt == null)
+      if (room.hasRunningExecution == true && room.state == 'active' && room.archivedAt == null)
         (
           kind: ActivityTargetKind.room,
           id: room.roomId,

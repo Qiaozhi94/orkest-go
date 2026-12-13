@@ -2,13 +2,16 @@
 package io.github.qiaozhi.ateliergo.voice
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.speech.RecognitionListener
+import android.speech.RecognitionService
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import io.flutter.embedding.engine.plugins.FlutterPlugin
@@ -86,10 +89,22 @@ class VoicePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandle
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "capabilities" -> result.success(mapOf("recognizer" to SpeechRecognizer.isRecognitionAvailable(app)))
+            "capabilities" -> {
+                val available = hasDefaultRecognizer()
+                result.success(mapOf(
+                    "recognizer" to available,
+                    "recognizerUnavailable" to if (available) null else DEFAULT_RECOGNIZER_UNAVAILABLE,
+                ))
+            }
             "requestPermission" -> requestPermission(result)
-            "startRecognizer" -> startRecognizer(sessionOf(call), call.argument<String>("language"), result)
-            "startRecorder" -> startRecorder(call.argument<Number>("maxSeconds")?.toInt() ?: MAX_SECONDS, result)
+            "startRecognizer" -> startRecognizer(sessionOf(call), call.argument<String>("language"), call.argument<Boolean>("live") == true, result)
+            "startRecorder" -> startRecorder(
+                call.argument<Number>("maxSeconds")?.toInt() ?: MAX_SECONDS,
+                sessionOf(call),
+                call.argument<Boolean>("live") == true,
+                call.argument<Boolean>("streamPcm") == true,
+                result,
+            )
             "stop" -> stop(result)
             "cancel" -> {
                 releaseAll()
@@ -131,9 +146,21 @@ class VoicePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandle
 
     // ── 系统听写 ──────────────────────────────────────────────────────────────
 
-    private fun startRecognizer(session: Long, language: String?, result: MethodChannel.Result) {
+    // SpeechRecognizer.isRecognitionAvailable 只确认有可发现的服务。默认调用还需要系统选中其中一个。
+    private fun hasDefaultRecognizer(): Boolean {
+        val configured = Settings.Secure.getString(app.contentResolver, VOICE_RECOGNITION_SERVICE)
+        val selected = configured?.let(ComponentName::unflattenFromString) ?: return false
+        val intent = Intent(RecognitionService.SERVICE_INTERFACE).setPackage(selected.packageName)
+        return app.packageManager.queryIntentServices(intent, 0).any { candidate ->
+            val info = candidate.serviceInfo ?: return@any false
+            info.enabled && info.exported && ComponentName(info.packageName, info.name) == selected
+        }
+    }
+
+    private fun startRecognizer(session: Long, language: String?, live: Boolean, result: MethodChannel.Result) {
         releaseAll()
         if (!hasPermission()) return result.error("permission", "microphone permission required", null)
+        if (!hasDefaultRecognizer()) return result.error(DEFAULT_RECOGNIZER_UNAVAILABLE, null, null)
         val context: Context = activity?.activity ?: app
         val created = try {
             SpeechRecognizer.createSpeechRecognizer(context)
@@ -146,13 +173,13 @@ class VoicePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandle
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, app.packageName)
-            // 按住说话：停顿一下不要就收尾（不少识别服务不理这两项，真机核对）。
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 5000L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 5000L)
+            val silence = if (live) 2000L else 5000L
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, silence)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, silence)
             if (!language.isNullOrEmpty()) putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
         }
         try {
-            created.setRecognitionListener(Listener(created, session))
+            created.setRecognitionListener(Listener(created, session, live))
             created.startListening(intent)
         } catch (e: Exception) {
             releaseRecognizer()
@@ -162,12 +189,20 @@ class VoicePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandle
     }
 
     /** 一个识别器的回调；被替换之后的旧回调不再上报。 */
-    private inner class Listener(private val owner: SpeechRecognizer, private val session: Long) : RecognitionListener {
+    private inner class Listener(private val owner: SpeechRecognizer, private val session: Long, private val live: Boolean) : RecognitionListener {
         private fun current() = recognizer === owner
 
         override fun onReadyForSpeech(params: Bundle?) {}
-        override fun onBeginningOfSpeech() {}
-        override fun onRmsChanged(rmsdB: Float) {}
+        private var began = false
+
+        override fun onBeginningOfSpeech() {
+            began = true
+            if (live && current()) emit(session, mapOf("type" to "speech"))
+        }
+
+        override fun onRmsChanged(rmsdB: Float) {
+            if (live && began && current() && rmsdB >= 2f) emit(session, mapOf("type" to "speech"))
+        }
         override fun onBufferReceived(buffer: ByteArray?) {}
         override fun onEndOfSpeech() {}
         override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -211,10 +246,14 @@ class VoicePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandle
 
     // ── 录音（本机模型 / 云端识别） ─────────────────────────────────────────────
 
-    private fun startRecorder(maxSeconds: Int, result: MethodChannel.Result) {
+    private fun startRecorder(maxSeconds: Int, session: Long, live: Boolean, streamPcm: Boolean, result: MethodChannel.Result) {
         releaseAll()
         if (!hasPermission()) return result.error("permission", "microphone permission required", null)
-        val r = PcmRecorder(maxSeconds.coerceIn(1, MAX_SECONDS))
+        val r = PcmRecorder(
+            maxSeconds.coerceIn(1, MAX_SECONDS),
+            onSilence = if (live) ({ emit(session, mapOf("type" to "silence")) }) else null,
+            onPcm = if (streamPcm) ({ frame -> emit(session, mapOf("type" to "pcm", "bytes" to frame)) }) else null,
+        )
         val started = try {
             r.start()
         } catch (e: Exception) {
@@ -268,6 +307,8 @@ class VoicePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandle
         private const val CHANNEL = "orkest_go/voice"
         private const val EVENTS = "orkest_go/voice/events"
         private const val REQ_PERMISSION = 4402
+        private const val VOICE_RECOGNITION_SERVICE = "voice_recognition_service"
+        private const val DEFAULT_RECOGNIZER_UNAVAILABLE = "default-recognizer-unavailable"
 
         /** DeepSeek 整段识别收 ≤ 120 s，留一点余量（本机模型同一上限）。 */
         private const val MAX_SECONDS = 118

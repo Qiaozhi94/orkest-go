@@ -39,6 +39,16 @@ class SpeechGateTest {
         }
     }
 
+    @Test fun coverEndsAfterTwoSecondsOfQuietFollowingSpeech() {
+        val gate = SpeechGate(endSilenceMilliseconds = 2000)
+        assertEquals(emptyList<Edge>(), gate.feed(-62.0, 150))
+        assertEquals(listOf(Edge.START), gate.feed(-30.0, 10))
+        assertEquals(emptyList<Edge>(), gate.feed(-62.0, 80))
+        assertEquals(emptyList<Edge>(), gate.feed(-30.0, 10))
+        assertEquals(emptyList<Edge>(), gate.feed(-62.0, 99))
+        assertEquals(listOf(Edge.END), gate.feed(-62.0, 1))
+    }
+
     @Test fun theClipsEchoIsHeldToAHigherBar() {
         val g = SpeechGate(echoCancelled = true)
         g.feed(-62.0, 100)

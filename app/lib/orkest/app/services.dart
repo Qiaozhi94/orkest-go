@@ -186,12 +186,13 @@ class AppServices {
     required NetworkMonitor network,
     required OrkestHosts hosts,
     Directory? exportDir,
+    ListCache? listCache,
     DownloadSaver? downloads,
     WatchPlatform? watch,
   }) {
     final schema = ContractSchema.parse(schemaJson);
     final vault = Vault(SecureSecretStore());
-    final cache = ListCache(dir: Directory('${dataDir.path}/cache'), vault: vault);
+    final cache = listCache ?? ListCache(dir: Directory('${dataDir.path}/cache'), vault: vault);
     final voiceChannel = VoiceChannel();
     return AppServices(
       cache: cache,

@@ -106,7 +106,7 @@ class InboxModel extends ChangeNotifier {
     } else if (cache != null) {
       // 冷启动还没连上：先显示加密缓存里的列表级快照（只有 code / 摘要 / 标题 / 时间，写按钮在非 live 时本就置灰）。
       unawaited(cache!.read(slot.profile.hostId).then((c) {
-        if (_loaded || c['inbox'] == null) return;
+        if (_disposed || _loaded || c['inbox'] == null) return;
         _entries = [for (final r in c['inbox']!) ActionInboxEntry({'ref': const <String, Object?>{}, ...r})];
         notifyListeners();
       }));
@@ -119,6 +119,7 @@ class InboxModel extends ChangeNotifier {
   late final StreamSubscription<List<ActionInboxEntry>> _sub;
   List<ActionInboxEntry> _entries = const [];
   bool _loaded = false;
+  bool _disposed = false;
   final Map<String, ItemResult> results = {};
 
   bool get loaded => _loaded || _entries.isNotEmpty;
@@ -176,7 +177,10 @@ class InboxModel extends ChangeNotifier {
 
   // ---------------------------------------------------------------- 动作
 
-  Future<void> _write(String id, String okKey, ActionRequest req, Future<Outcome<Object?>> Function(OrkestApi api) send) async {
+  Future<void> _write<T>(String id, String okKey, ActionRequest req, Future<Outcome<T>> Function(OrkestApi api) send, {
+    bool Function(T)? wasRepeated,
+    List<String>? Function(T)? savedRules,
+  }) async {
     Future<void> attempt() async {
       results[id] = const ItemResult(ResultState.sending, '发送中…');
       notifyListeners();
@@ -184,9 +188,9 @@ class InboxModel extends ChangeNotifier {
         final out = await policy.run(req, () => slot.call(send));
         switch (out) {
           case Ok(:final value):
-            final repeated = value is ApprovalAnswer && value.repeated;
+            final repeated = wasRepeated?.call(value) ?? false;
             // 记住规则：显示 Host 返回写入的规则 id（此后同类调用不再来问）。
-            final rules = value is ApprovalAnswer ? (value.ruleIds ?? const <String>[]) : const <String>[];
+            final rules = savedRules?.call(value) ?? const <String>[];
             final text = '${okText[okKey] ?? '已送达'}${rules.isEmpty ? '' : '（规则 ${rules.join('、')}）'}';
             results[id] = repeated ? const ItemResult(ResultState.warn, '已在别处应答，本次未生效') : ItemResult(ResultState.ok, text);
           case Rejected(:final rejection):
@@ -220,6 +224,8 @@ class InboxModel extends ChangeNotifier {
       decision == 'deny' ? 'deny' : okKey,
       ActionRequest(category, ActionSource.orkest, lockKey: '${a.executionId}/${a.requestId}'),
       (api) => api.answerApproval(executionId: a.executionId, requestId: a.requestId, decision: decision, action: action),
+      wasRepeated: (value) => value.repeated,
+      savedRules: (value) => value.ruleIds,
     );
   }
 
@@ -230,6 +236,7 @@ class InboxModel extends ChangeNotifier {
       skip ? 'skip' : 'submit',
       ActionRequest(ActionCategory.answer, ActionSource.orkest, lockKey: '${i.executionId}/${i.requestId}'),
       (api) => api.answerInput(executionId: i.executionId, requestId: i.requestId, action: skip ? 'decline' : 'accept', answers: answers),
+      wasRepeated: (value) => value.repeated,
     );
   }
 
@@ -315,7 +322,16 @@ class InboxModel extends ChangeNotifier {
   }
 
   @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
+  @override
   void dispose() {
+    _disposed = true;
+    _entries = const [];
+    _loaded = false;
+    results.clear();
     unawaited(_sub.cancel());
     super.dispose();
   }

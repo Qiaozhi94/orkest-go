@@ -22,6 +22,7 @@ import '../../state/start.dart';
 import '../../voice/voice_input.dart';
 import '../adaptive/nav_state.dart';
 import 'cover_actions.dart';
+import 'cover_archive_queue.dart';
 import 'cover_gate.dart';
 import 'cover_pager.dart';
 import 'glance_cards.dart';
@@ -34,9 +35,6 @@ import 'glance_rooms.dart';
 import 'glance_voice.dart';
 import 'glance_widgets.dart';
 
-/// 归档的撤销窗口。
-const coverUndoWindow = Duration(seconds: 4);
-
 /// 外屏各页共用的东西（模型、订阅、语音、写操作）。
 class GlanceContext {
   GlanceContext({
@@ -48,6 +46,7 @@ class GlanceContext {
     required this.runtime,
     required this.marks,
     required this.actions,
+    required this.archives,
   });
   final CurrentHost current;
   final AppServices services;
@@ -57,6 +56,7 @@ class GlanceContext {
   final RuntimeModel runtime;
   final CoverMarks marks;
   final CoverActions actions;
+  final CoverArchiveQueue archives;
 
   InboxModel? get inbox => current.inbox;
   ActionPolicy get policy => current.policy;
@@ -69,14 +69,15 @@ class GlanceContext {
   /// 外屏界面要跟着变的一切。
   Listenable get listenable {
     final lists = current.lists;
-    return Listenable.merge([current.slot!.state, ?current.inbox, ?lists?.tasks, ?lists?.rooms, dsh, runtime, rooms, voice]);
+    return Listenable.merge([current.slot!.state, ?current.inbox, ?lists?.tasks, ?lists?.rooms, dsh, runtime, rooms, voice, archives]);
   }
 
   /// 全部外屏卡片（排序见 glance_deck.dart）。
   List<GlanceCard> cards() {
     final lists = current.lists;
     if (lists == null) return const [];
-    return glanceCardsOf(tasks: lists.tasks.rows, rooms: lists.rooms.rows, inbox: inbox?.items ?? const [], dsh: dsh.cards, marks: marks, now: now);
+    return glanceCardsOf(tasks: lists.tasks.rows, rooms: lists.rooms.rows, inbox: inbox?.items ?? const [], dsh: dsh.cards, marks: marks, now: now)
+        .where((card) => !archives.hidden.contains(card.id)).toList();
   }
 }
 
@@ -93,6 +94,7 @@ class _GlanceHomeState extends State<GlanceHome> {
   late final GlanceContext _g;
   late final CoverContinuation _holder;
   late final StartModel _start;
+  late final Listenable _surfaceLists;
   CoverPage _page = CoverPage.home;
 
   /// 用户在外屏上选过（翻页、点卡）：之前接续目标只在首页最前一张上，不覆盖主屏原本停的位置。
@@ -103,14 +105,10 @@ class _GlanceHomeState extends State<GlanceHome> {
   String? _toast;
   Timer? _toastTimer;
 
-  /// 撤销窗口里的归档。
-  ({GlanceCard card, Timer timer})? _undo;
-
   // 新建页。
   bool _newTask = true;
   String? _projectId;
   final Map<bool, String> _behavior = {true: 'implement', false: 'discuss'};
-  String? _composeResult;
   final Set<String> _overviewAsked = {};
 
   @override
@@ -120,32 +118,59 @@ class _GlanceHomeState extends State<GlanceHome> {
     _holder = container.read(coverContinuationProvider);
     final slot = widget.current.slot!;
     final policy = widget.current.policy;
+    final session = container.read(startSessionsProvider).forHost(slot.profile.hostId);
     final dsh = DshCardModel(slot);
     _g = GlanceContext(
       current: widget.current,
       services: widget.services,
       rooms: GlanceRooms(slot, policy),
-      voice: CoverVoice(container.read(voiceInputProvider), clock: widget.services.clock),
+      voice: CoverVoice(
+        container.read(voiceInputProvider),
+        drafts: session.drafts,
+        clock: widget.services.clock,
+      ),
       dsh: dsh,
       runtime: RuntimeModel(slot),
       marks: CoverMarks(),
       actions: CoverActions(slot, policy, dsh),
+      archives: container.read(coverArchiveQueueProvider(slot.profile.hostId)),
     );
-    _start = StartModel(slot, policy);
+    _start = StartModel(slot, policy, session);
+    final lists = widget.current.lists;
+    _surfaceLists = Listenable.merge([?lists?.tasks, ?lists?.rooms]);
+    _surfaceLists.addListener(_reconcileMarks);
+  }
+
+  void _reconcileMarks() {
+    final lists = _g.current.lists;
+    if (lists == null) return;
+    final marks = _g.marks;
+    final roomIds = {
+      for (final row in lists.tasks.rows) ?row['roomId'] as String?,
+      for (final row in lists.rooms.rows) ?row['roomId'] as String?,
+    };
+    marks.started.removeWhere((roomId, _) => roomIds.contains(roomId));
+    for (final row in lists.rooms.rows) {
+      final roomId = row['roomId'];
+      final dispatchId = row['latestDispatchId'];
+      if (dispatchId != null && marks.stoppedDispatch[roomId] != null && marks.stoppedDispatch[roomId] != dispatchId) {
+        marks.stoppedDispatch.remove(roomId);
+        marks.stopped.remove(roomId);
+      }
+    }
   }
 
   @override
   void dispose() {
     _toastTimer?.cancel();
-    // 离开外屏时撤销窗口里的归档照常发出（用户没撤销）。
-    final u = _undo;
-    if (u != null) {
-      u.timer.cancel();
-      unawaited(_g.actions.archive(u.card));
-    }
+    _surfaceLists.removeListener(_reconcileMarks);
     _g.rooms.dispose();
     // 停在 dsh 卡上离开外屏：开盖时主壳要用最新清单重判，dsh 会话清单的订阅交给接续目标，主壳重判完再释放。
-    if (_holder.target is CoverDshTarget) {
+    if (_g.current.snapshotsRevoked) {
+      _holder.take();
+      _holder.releaseKeepAlive();
+      _g.dsh.dispose();
+    } else if (_holder.target is CoverDshTarget) {
       _holder.keepAlive = _g.dsh.dispose;
     } else {
       _g.dsh.dispose();
@@ -224,45 +249,17 @@ class _GlanceHomeState extends State<GlanceHome> {
         if (c.tone == GlanceTone.start) {
           _g.marks.started.remove(c.id);
         }
-        _g.marks.stopped[c.id] = _g.now;
+        if (r.stopped) {
+          _g.marks.stopped[c.id] = _g.now;
+          final id = c.latestDispatchId ?? c.startedDispatchId;
+          if (id != null) _g.marks.stoppedDispatch[c.id] = id;
+        }
       });
     }
     _toastOf(r.text);
   }
 
-  void _archive(GlanceCard c) {
-    final prev = _undo;
-    if (prev != null) {
-      prev.timer.cancel();
-      unawaited(_commitArchive(prev.card));
-    }
-    setState(() {
-      _g.marks.hidden.add(c.id);
-      _undo = (card: c, timer: Timer(coverUndoWindow, () => _commitArchive(c)));
-    });
-  }
-
-  Future<void> _commitArchive(GlanceCard c) async {
-    if (_undo?.card.id == c.id) _undo = null;
-    final r = await _g.actions.archive(c);
-    if (!mounted) return;
-    if (!r.ok) {
-      setState(() => _g.marks.hidden.remove(c.id));
-      _toastOf(r.text);
-    } else {
-      setState(() {});
-    }
-  }
-
-  void _unarchive() {
-    final u = _undo;
-    if (u == null) return;
-    u.timer.cancel();
-    setState(() {
-      _undo = null;
-      _g.marks.hidden.remove(u.card.id);
-    });
-  }
+  void _archive(GlanceCard c) => _g.archives.schedule(c, _g.actions.archive);
 
   // ---------------------------------------------------------------- 新建
 
@@ -274,13 +271,12 @@ class _GlanceHomeState extends State<GlanceHome> {
     } else {
       _start.roomMode = _behavior[false];
     }
-    final out = _newTask ? await _start.startTask() : await _start.startRoom();
-    if (!mounted) return false;
+    final out = await _start.submit(task: _newTask, onAccepted: _g.voice.drafts.clearOnAccepted('new'));
+    if (!mounted) return out is Started || out is StartedWithoutDispatch;
     switch (out) {
-      case Started(:final roomId, :final title, :final dispatchId):
+      case Started(:final roomId, :final title, :final dispatchId, :final task):
         setState(() {
-          _composeResult = null;
-          _g.marks.started[roomId] = (dispatchId: dispatchId, title: title, task: _newTask, at: _g.now);
+          _g.marks.started[roomId] = (dispatchId: dispatchId, title: title, task: task, at: _g.now);
           _page = CoverPage.home;
         });
         _toastOf('已发送');
@@ -289,8 +285,7 @@ class _GlanceHomeState extends State<GlanceHome> {
         setState(() => _page = CoverPage.home);
         _toastOf('已建好，但没有派出：$reason');
         return true;
-      case StartRejected(:final reason) || StartUnknown(:final reason) || StartBlocked(:final reason):
-        setState(() => _composeResult = reason);
+      default:
         return false;
     }
   }
@@ -300,10 +295,12 @@ class _GlanceHomeState extends State<GlanceHome> {
   @override
   Widget build(BuildContext context) {
     final p = CoverPalette.of(context);
+    final composeKeyboardOpen = _page == CoverPage.compose && MediaQuery.viewInsetsOf(context).bottom > 0;
     return ColoredBox(
       key: const Key('glance-home'),
       color: p.bg,
       child: GlanceFrame(
+        avoidKeyboard: composeKeyboardOpen,
         child: ListenableBuilder(
           listenable: Listenable.merge([_g.listenable, _start]),
           builder: (context, _) {
@@ -318,18 +315,21 @@ class _GlanceHomeState extends State<GlanceHome> {
                 Positioned.fill(
                   child: CoverPager(
                     page: _page,
-                    locked: _g.voice.recording,
+                    locked: _g.voice.recording || composeKeyboardOpen,
                     onPage: _go,
                     builder: (context, page) => switch (page) {
                       CoverPage.home => _homePage(home),
                       CoverPage.quota => _quotaPage(),
                       CoverPage.tasks => _listPage(taskCardsOf(all), '任务', () => taskCardsOf(_g.cards())),
                       CoverPage.sessions => _listPage(sessionCardsOf(all), '会话', () => sessionCardsOf(_g.cards())),
-                      CoverPage.compose => _composePage(),
+                      CoverPage.compose => _composePage(keyboardOpen: composeKeyboardOpen),
                     },
                   ),
                 ),
-                if (_undo != null || _toast != null) Positioned(left: 8, right: 8, bottom: 8, child: _bottomBar(p)),
+                Positioned(left: 8, right: 8, bottom: 8, child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  if (_toast != null) _bottomBar(p),
+                  CoverArchiveNotices(queue: _g.archives),
+                ])),
               ],
             );
           },
@@ -339,9 +339,8 @@ class _GlanceHomeState extends State<GlanceHome> {
   }
 
   Widget _bottomBar(CoverPalette p) {
-    final undo = _undo;
     return Material(
-      key: Key(undo != null ? 'glance-undo' : 'glance-toast'),
+      key: const Key('glance-toast'),
       color: p.dark ? p.card2 : p.ink,
       borderRadius: BorderRadius.circular(16),
       child: Padding(
@@ -351,11 +350,9 @@ class _GlanceHomeState extends State<GlanceHome> {
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text(undo != null ? '已归档' : _toast!, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: p.dark ? p.ink : p.bg)),
+                child: Text(_toast!, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: p.dark ? p.ink : p.bg)),
               ),
             ),
-            if (undo != null)
-              TextButton(key: const Key('glance-undo-button'), onPressed: _unarchive, child: Text('撤销', style: TextStyle(fontWeight: FontWeight.w800, color: p.blue))),
           ],
         ),
       ),
@@ -612,7 +609,7 @@ class _GlanceHomeState extends State<GlanceHome> {
 
   // ---------------------------------------------------------------- 新建（AG-23 / AG-24）
 
-  Widget _composePage() {
+  Widget _composePage({required bool keyboardOpen}) {
     final p = CoverPalette.of(context);
     final s = _start;
     final project = s.projects.where((x) => x.projectId == _projectId).firstOrNull;
@@ -657,42 +654,45 @@ class _GlanceHomeState extends State<GlanceHome> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        GlanceHeader(title: '新建', trailing: Flexible(child: _blockedPill(p))),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: Container(
-            padding: const EdgeInsets.all(2),
-            decoration: BoxDecoration(color: p.card2, borderRadius: BorderRadius.circular(18)),
-            child: Row(children: [seg('任务', true), seg('会话', false)]),
+        if (!keyboardOpen) ...[
+          GlanceHeader(title: '新建', trailing: Flexible(child: _blockedPill(p))),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Container(
+              padding: const EdgeInsets.all(2),
+              decoration: BoxDecoration(color: p.card2, borderRadius: BorderRadius.circular(18)),
+              child: Row(children: [seg('任务', true), seg('会话', false)]),
+            ),
           ),
-        ),
-        const SizedBox(height: 8),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              if (_newTask)
-                chip('project', projectName, '项目：$projectName，点一下切换', () {
-                  final i = projectIds.indexOf(_projectId);
-                  setState(() => _projectId = projectIds[(i + 1) % projectIds.length]);
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                if (_newTask)
+                  chip('project', projectName, '项目：$projectName，点一下切换', () {
+                    final i = projectIds.indexOf(_projectId);
+                    setState(() => _projectId = projectIds[(i + 1) % projectIds.length]);
+                  }),
+                chip('behavior', _behaviorLabel(b), '行为：${_behaviorLabel(b)}，点一下切换', tint: true, () {
+                  setState(() => _behavior[_newTask] = behaviors[(behaviors.indexOf(b) + 1) % behaviors.length]);
                 }),
-              chip('behavior', _behaviorLabel(b), '行为：${_behaviorLabel(b)}，点一下切换', tint: true, () {
-                setState(() => _behavior[_newTask] = behaviors[(behaviors.indexOf(b) + 1) % behaviors.length]);
-              }),
-              chip('member', combo == null ? (s.options == null ? '读取中' : '没有可用成员') : '@${combo.comboLabel}', '交给 ${combo?.comboLabel ?? '成员'}，点一下切换',
-                  combos.isEmpty
-                      ? null
-                      : () {
-                          final i = combos.indexWhere((c) => c.comboRef == s.comboRef);
-                          s.set(() => s.comboRef = combos[(i + 1) % combos.length].comboRef);
-                        }),
-            ],
+                chip('member', combo == null ? (s.options == null ? '读取中' : '没有可用成员') : '@${combo.comboLabel}', '交给 ${combo?.comboLabel ?? '成员'}，点一下切换',
+                    combos.isEmpty
+                        ? null
+                        : () {
+                            final i = combos.indexWhere((c) => c.comboRef == s.comboRef);
+                            s.set(() => s.comboRef = combos[(i + 1) % combos.length].comboRef);
+                          }),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: 8),
+          const SizedBox(height: 8),
+        ],
         Expanded(
+          key: const Key('glance-compose-editor'),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(10, 0, 10, 14),
             child: GlanceComposer(
@@ -700,8 +700,13 @@ class _GlanceHomeState extends State<GlanceHome> {
               draftKey: 'new',
               tall: true,
               target: _newTask ? '新任务 · $projectName' : '新会话',
-              blocked: _g.blocked ?? (combo == null ? '没有可用的成员' : null),
-              result: s.submitting ? '发送中…' : _composeResult,
+              blocked: _g.blocked ?? (s.submitting ? '发送中…' : (combo == null && s.retryLabel == null ? '没有可用的成员' : null)),
+              result: s.submitting ? '发送中…' : switch (s.last) {
+                StartRejected(:final reason) || StartUnknown(:final reason) || StartBlocked(:final reason) || StartedTaskLocating(:final reason) => reason,
+                _ => null,
+              },
+              retryLabel: s.retryLabel,
+              clearOnSend: false,
               onSend: _create,
             ),
           ),

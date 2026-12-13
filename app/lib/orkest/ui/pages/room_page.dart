@@ -34,6 +34,8 @@ import 'artifacts_page.dart';
 import 'inbox_cards.dart';
 import '../widgets/conn_banner.dart';
 
+DateTime _now(BuildContext context) => ProviderScope.containerOf(context, listen: false).read(servicesProvider).clock();
+
 class RoomPage extends StatefulWidget {
   const RoomPage({super.key, required this.model, this.subtitle, this.notice, this.title, this.inbox, this.pendingFirst});
   final RoomModel model;
@@ -268,7 +270,7 @@ class _RoomPageState extends State<RoomPage> {
     final m = widget.model;
     final map = item as Map<String, Object?>;
     if (map.containsKey('message_id')) {
-      final at = ago(DateTime.parse(map['created_at'] as String));
+      final at = ago(DateTime.parse(map['created_at'] as String), _now(context));
       if (!m.isUserMessage(map)) {
         return Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: MarkdownBody(text: map['body'] as String, replyTypography: true));
       }
@@ -346,7 +348,7 @@ class _RoomPageState extends State<RoomPage> {
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         // 回答上方一行：谁 · 什么时候；下一行是 dsh-go 回合过程那样的一行状态，点开看工具调用。
-        Text('$label · ${ago(DateTime.parse(d['created_at'] as String))}', style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+        Text('$label · ${ago(DateTime.parse(d['created_at'] as String), _now(context))}', style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         InkWell(
           borderRadius: BorderRadius.circular(8),
           onTap: execId == null
@@ -767,7 +769,7 @@ class _ArtifactsCap extends StatelessWidget {
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Icon(AppIcons.artifacts, size: 18, color: colors.onSurface),
             const SizedBox(width: 6),
-            Text('产物', style: Theme.of(context).textTheme.labelLarge),
+            Flexible(child: Text('产物', maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.labelLarge)),
           ]),
         ),
       ),

@@ -3,14 +3,15 @@
 // 点 ↑ 才发送，从不自动发出；识别失败只在状态条写原因、不改输入框。录音期间外屏不翻页（调用方读 [CoverVoice.recording]）。
 // 识别经 T017 的语音管线 `voice/voice_input.dart`（与 Room 输入框同一个、同一套识别方式）；发送由调用方给出。
 //
-// 语音管线只在结束时给出整段结果：没有逐字的中间结果，也没有静音检测——状态条不显示「边说边出的文字」，「停顿 2 s 自动结束」
-// 做不到（T048 交付说明的缺口）。
+// 系统与本机识别在录音时显示临时结果，云端整段识别在结束后填稿。
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 
 import '../../../ui/theme/app_icons.dart';
+import '../../state/drafts.dart';
 import '../../voice/voice_input.dart';
+import '../../voice/voice_seams.dart';
 import 'glance_palette.dart';
 
 /// 单次录音的上限。
@@ -18,7 +19,9 @@ const coverVoiceLimit = Duration(seconds: 60);
 
 /// 外屏的输入状态：各输入框的草稿（按 key：`new` = 新建页，其余 = 卡片 id）、正在录的那一个、状态条。
 class CoverVoice extends ChangeNotifier {
-  CoverVoice(this.input, {DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
+  CoverVoice(this.input, {required this.drafts, DateTime Function()? clock}) : _clock = clock ?? DateTime.now {
+    drafts.addListener(_notify);
+  }
 
   /// 语音管线（全 App 一个麦克风：一次只录一个输入框）。
   final VoiceInput input;
@@ -26,10 +29,13 @@ class CoverVoice extends ChangeNotifier {
   VoiceSession? _session;
   Timer? _tick;
   Timer? _limit;
+  Timer? _silence;
+  StreamSubscription<VoiceCaptureUpdate>? _progress;
+  String partial = '';
   DateTime? _startedAt;
   bool _disposed = false;
 
-  final Map<String, String> drafts = {};
+  final DraftStore drafts;
 
   /// 状态条属于哪个输入框（录音中或失败原因还没关掉）。
   String? stripKey;
@@ -49,16 +55,14 @@ class CoverVoice extends ChangeNotifier {
   /// 状态条上的识别方式。
   String get engineLabel => voiceEngineLabels[input.engine] ?? '语音';
 
-  String draftOf(String key) => drafts[key] ?? '';
+  String draftOf(String key) => drafts.snapshot(key)?.text ?? '';
 
   void setDraft(String key, String text) {
-    drafts[key] = text;
-    _notify();
+    drafts.set(key, text);
   }
 
-  void clearDraft(String key) {
-    drafts.remove(key);
-    _notify();
+  void clearDraft(String key, int version) {
+    drafts.clear(key, version);
   }
 
   bool stripFor(String key) => stripKey == key;
@@ -75,7 +79,23 @@ class CoverVoice extends ChangeNotifier {
   void _start(String key) {
     stripKey = key;
     error = null;
-    final session = input.begin();
+    final session = input.begin(live: true);
+    partial = '';
+    _progress = session.progress.listen((update) {
+      if (!identical(_session, session) || !recording) return;
+      switch (update) {
+        case VoiceCaptureEnd():
+          unawaited(stop());
+        case VoiceCaptureText(:final text):
+          partial = text;
+          _notify();
+        case VoiceCaptureSpeech():
+          _silence?.cancel();
+          _silence = Timer(const Duration(seconds: 2), () => unawaited(stop()));
+        case VoiceCapturePcm():
+          break;
+      }
+    });
     _session = session;
     recording = true;
     _startedAt = _clock();
@@ -113,7 +133,7 @@ class CoverVoice extends ChangeNotifier {
     switch (r) {
       case VoiceText(:final text):
         final have = draftOf(key);
-        drafts[key] = have.isEmpty ? text : '$have$text';
+        drafts.set(key, have.isEmpty ? text : '$have$text');
         error = null;
         stripKey = null;
       case VoiceProblem(:final message):
@@ -142,6 +162,10 @@ class CoverVoice extends ChangeNotifier {
     _tick = null;
     _limit?.cancel();
     _limit = null;
+    _silence?.cancel();
+    _silence = null;
+    unawaited(_progress?.cancel());
+    _progress = null;
   }
 
   void _notify() {
@@ -151,6 +175,7 @@ class CoverVoice extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    drafts.removeListener(_notify);
     _endTimers();
     final s = _session;
     _session = null;
@@ -198,7 +223,7 @@ class GlanceVoiceStrip extends StatelessWidget {
               Text('0:${s.toString().padLeft(2, '0')}', style: coverMono.copyWith(fontSize: 12, color: p.recInk)),
               const SizedBox(width: 6),
               Expanded(
-                child: Text(voice.recognizing ? '识别中…' : '', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: p.mute)),
+                child: Text(voice.recognizing ? '识别中…' : voice.partial, key: const Key('glance-voice-partial'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: p.mute)),
               ),
             ],
             Semantics(
@@ -225,20 +250,27 @@ class GlanceComposer extends StatefulWidget {
     super.key,
     required this.voice,
     required this.draftKey,
+    this.targetKey,
     required this.target,
     required this.onSend,
+    this.retryLabel,
+    this.clearOnSend = true,
     this.tall = false,
     this.blocked,
     this.result,
   });
   final CoverVoice voice;
   final String draftKey;
+  final String? targetKey;
+  String get storageKey => targetKey ?? draftKey;
 
   /// 目标行：「新任务 · atelier」「回复 ATL-12 · Codex」。
   final String target;
 
   /// 点 ↑：把草稿交给调用方发送；返回 true = Host 已接受（清空草稿）。
   final Future<bool> Function(String text) onSend;
+  final String? retryLabel;
+  final bool clearOnSend;
 
   /// 新建页：输入框常驻、约占页面一半。
   final bool tall;
@@ -264,22 +296,26 @@ class _GlanceComposerState extends State<GlanceComposer> {
   @override
   void initState() {
     super.initState();
-    _text.text = v.draftOf(widget.draftKey);
+    _text.text = v.draftOf(widget.storageKey);
     v.addListener(_pull);
   }
 
   @override
   void didUpdateWidget(GlanceComposer old) {
     super.didUpdateWidget(old);
-    if (old.draftKey != widget.draftKey) {
+    if (!identical(old.voice, widget.voice)) {
+      old.voice.removeListener(_pull);
+      v.addListener(_pull);
+    }
+    if (old.storageKey != widget.storageKey || !identical(old.voice, widget.voice)) {
       _typing = false;
-      _text.text = v.draftOf(widget.draftKey);
+      _text.text = v.draftOf(widget.storageKey);
     }
   }
 
   /// 识别结果追加进了草稿：同步到文字框。
   void _pull() {
-    final d = v.draftOf(widget.draftKey);
+    final d = v.draftOf(widget.storageKey);
     if (d != _text.text) _text.text = d;
   }
 
@@ -292,15 +328,16 @@ class _GlanceComposerState extends State<GlanceComposer> {
   }
 
   Future<void> _send() async {
-    final t = v.draftOf(widget.draftKey).trim();
-    if (t.isEmpty || _sending) return;
+    final voice = v;
+    final key = widget.storageKey;
+    final draft = voice.drafts.snapshot(key);
+    if (_sending || (widget.retryLabel == null && (draft == null || draft.text.trim().isEmpty))) return;
     setState(() => _sending = true);
-    final ok = await widget.onSend(t);
-    if (!mounted) return;
-    setState(() => _sending = false);
-    if (ok) {
-      v.clearDraft(widget.draftKey);
-      _text.clear();
+    try {
+      final clearOnSend = widget.clearOnSend;
+      if (await widget.onSend(draft?.text.trim() ?? '') && clearOnSend && draft != null) voice.clearDraft(key, draft.version);
+    } finally {
+      if (mounted) setState(() => _sending = false);
     }
   }
 
@@ -308,11 +345,13 @@ class _GlanceComposerState extends State<GlanceComposer> {
   Widget build(BuildContext context) {
     final p = CoverPalette.of(context);
     final key = widget.draftKey;
-    final draft = v.draftOf(key);
-    final mine = v.stripFor(key);
+    final storage = widget.storageKey;
+    final draft = v.draftOf(storage);
+    final mine = v.stripFor(storage);
     final recording = v.recording && mine;
     final showBox = widget.tall || _typing;
-    final canSend = draft.trim().isNotEmpty && !v.recording && !v.recognizing && widget.blocked == null && !_sending;
+    final hasSendAction = widget.retryLabel != null || draft.trim().isNotEmpty;
+    final canSend = hasSendAction && !v.recording && !v.recognizing && widget.blocked == null && !_sending;
     final box = TextField(
       key: Key('glance-input:$key'),
       controller: _text,
@@ -324,7 +363,7 @@ class _GlanceComposerState extends State<GlanceComposer> {
       textAlignVertical: TextAlignVertical.top,
       // 不带横向留白：详情在横向翻页里，默认的 20dp 留白会让聚焦时把页面滚到别的一页。
       scrollPadding: EdgeInsets.zero,
-      onChanged: (t) => v.setDraft(key, t),
+      onChanged: (t) => v.setDraft(storage, t),
       onTap: widget.tall && !_typing ? () => setState(() => _typing = true) : null,
       style: TextStyle(fontSize: 14, height: 1.4, color: p.ink),
       decoration: InputDecoration(
@@ -367,7 +406,7 @@ class _GlanceComposerState extends State<GlanceComposer> {
                 child: GestureDetector(
                   key: Key('glance-mic:$key'),
                   behavior: HitTestBehavior.opaque,
-                  onTap: () => v.toggle(key),
+                  onTap: () => v.toggle(storage),
                   child: Container(
                     height: 42,
                     decoration: BoxDecoration(color: recording ? p.red : p.card2, borderRadius: BorderRadius.circular(21)),
@@ -383,12 +422,12 @@ class _GlanceComposerState extends State<GlanceComposer> {
                 ),
               ),
             ),
-            if (draft.trim().isNotEmpty && !v.recording) ...[
+            if (hasSendAction && !v.recording) ...[
               const SizedBox(width: 6),
               Semantics(
                 button: true,
                 enabled: canSend,
-                label: '发送',
+                label: widget.retryLabel ?? '发送',
                 excludeSemantics: true,
                 child: InkWell(
                   key: Key('glance-send:$key'),
@@ -398,7 +437,7 @@ class _GlanceComposerState extends State<GlanceComposer> {
                     width: 42,
                     height: 42,
                     decoration: BoxDecoration(shape: BoxShape.circle, color: canSend ? p.blue : p.card2),
-                    child: Icon(AppIcons.send, size: 20, color: canSend ? (p.dark ? p.ink : p.on) : p.faint),
+                    child: Icon(widget.retryLabel == null ? AppIcons.send : AppIcons.refresh, size: 20, color: canSend ? (p.dark ? p.ink : p.on) : p.faint),
                   ),
                 ),
               ),

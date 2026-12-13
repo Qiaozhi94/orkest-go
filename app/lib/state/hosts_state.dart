@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
 
+import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -21,6 +22,8 @@ import 'read_list_epoch.dart';
 import '../orkest/relay/relay_provider.dart';
 import '../orkest/relay/relay_trust.dart';
 import '../orkest/features.dart';
+import '../orkest/security/cache.dart';
+import '../orkest/state/start.dart' show startSessionsProvider;
 
 export '../remote/link_status.dart' show HostLinkStatus, HostLinkPhase, HostLinkStep, HostLinkError, HostLinkErrorKind;
 export '../remote/ssh/ssh_transport.dart' show PresentedHostKey;
@@ -230,7 +233,7 @@ class HostsController extends Notifier<HostsState> {
         await _secrets.delete(key);
       } catch (_) {}
     }
-    unawaited(ref.read(activeHostProvider.notifier).forget((h) => h == HostRef.ssh(id)));
+    await ref.read(activeHostProvider.notifier).forget((h) => h == HostRef.ssh(id));
   }
 
   /// Trust on first use: remembers the key the person accepted.
@@ -368,10 +371,29 @@ class ActiveHostController extends Notifier<HostRef> {
   /// relay account): leave one in use for 本机, and drop one only saved for
   /// the next launch (with 连接上次使用的主机 off, this launch never used it).
   Future<void> forget(bool Function(HostRef host) gone) async {
-    if (gone(state)) {
-      select(HostRef.local);
-      return;
+    final current = state;
+    if (gone(current)) select(HostRef.local);
+    if (OrkestFeatures.orkestAdditions) {
+      bool matches(String id) {
+        final separator = id.indexOf(':');
+        if (separator < 0) return false;
+        final hostId = id.substring(separator + 1);
+        return switch (id.substring(0, separator)) {
+          'ssh' => gone(HostRef.ssh(hostId)),
+          'relay' => gone(HostRef.relay(hostId)),
+          _ => false,
+        };
+      }
+
+      ref.read(startSessionsProvider).forgetWhere(matches);
+      try {
+        final cache = await ref.read(orkestListCacheProvider.future);
+        await cache.revokeWhere(matches, activeHostId: current.isLocal ? null : '${current.kind.name}:${current.id}');
+      } on MissingPluginException {
+        // Without a platform data directory the Orkest cache was never created.
+      }
     }
+    if (gone(current)) return;
     try {
       final prefs = await SharedPreferences.getInstance();
       if (gone(HostRef.decode(prefs.getString(prefsKey)))) await prefs.setString(prefsKey, HostRef.local.encode());
@@ -636,6 +658,8 @@ class RelayAccountController extends AsyncNotifier<RelayAccountState> {
   }
 
   Future<void> _signedOut(int epoch, RelayBackend backend) async {
+    await ref.read(activeHostProvider.notifier).forget((h) => h.kind == HostKind.relay);
+    if (!_isCurrent(epoch, backend)) return;
     state = AsyncData(
       _now.copyWith(user: () => null, hosts: const [], loggingIn: false, loginUrl: () => null, refreshing: false),
     );
@@ -718,7 +742,6 @@ class RelayAccountController extends AsyncNotifier<RelayAccountState> {
     ref.read(readListCredentialEpochProvider.notifier).advance();
     await backend.logout();
     if (!_isCurrent(epoch, backend)) return;
-    unawaited(ref.read(activeHostProvider.notifier).forget((h) => h.kind == HostKind.relay));
     await _signedOut(epoch, backend);
   }
 

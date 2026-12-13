@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../state/connection_state.dart';
 import '../../state/hosts_state.dart' show HostKind, HostRef, activeHostProvider;
 import '../background/watch_platform.dart';
+import '../security/cache.dart';
 import '../state/host_registry.dart';
 import '../state/hosts.dart';
 import 'platform.dart';
@@ -59,6 +60,7 @@ final orkestHostsProvider = Provider<OrkestHosts>((ref) {
 
 /// 生产用的 Orkest 服务（读契约资源、应用目录、网络状态等异步准备）。测试直接覆盖 [servicesProvider]。
 final orkestServicesBootProvider = FutureProvider<AppServices>((ref) async {
+  final listCache = await ref.watch(orkestListCacheProvider.future);
   final schema = await rootBundle.loadString(orkestSchemaAsset);
   final support = await getApplicationSupportDirectory();
   final dir = Directory('${support.path}/atelier');
@@ -67,6 +69,7 @@ final orkestServicesBootProvider = FutureProvider<AppServices>((ref) async {
   final services = AppServices.production(
     schemaJson: schema,
     dataDir: dir,
+    listCache: listCache,
     network: network,
     hosts: ref.watch(orkestHostsProvider),
     exportDir: export == null ? null : Directory('${export.path}/atelier'),

@@ -31,7 +31,7 @@ class CurrentHost extends ChangeNotifier {
 
   final AppServices services;
   HostSlot? _slot;
-  String? _openingFor;
+  Future<void> _switching = Future<void>.value();
   ActionPolicy? _policy;
   InboxModel? _inbox;
   SurfaceLists? _lists;
@@ -45,6 +45,7 @@ class CurrentHost extends ChangeNotifier {
 
   /// 需要到 dsh-go 的「远程主机」处理登录或钉住（dsh-remote 拒绝本设备 / 证书不符）。
   bool get needsPairing => state is RepairNeeded;
+  bool get snapshotsRevoked => _slot?.snapshotsRevoked ?? false;
 
   /// 当前 Host 有 Orkest 门面（工作模式据此挂 Orkest 导航，Q-032）：这次读到过 `coreFacts`，或以前探测通过过；
   /// 探测明确说没有（[NoOrkest]）即为 false。
@@ -69,6 +70,15 @@ class CurrentHost extends ChangeNotifier {
     final s = _slot;
     if (s != null) {
       final id = s.profile.hostId;
+      final conn = state;
+      if (conn is Live) {
+        services.cache?.resume(id);
+        _attachModels(s);
+      }
+      if (conn case RepairNeeded(kind: RepairKind.repair)) {
+        unawaited(services.cache?.revoke(id));
+        _dropModels();
+      }
       final changed = state is NoOrkest ? _seen.remove(id) : (s.coreFacts != null && _seen.add(id));
       if (changed) unawaited(services.prefs.write(seenKey, jsonEncode(_seen.toList()..sort())));
     }
@@ -79,38 +89,48 @@ class CurrentHost extends ChangeNotifier {
         _ => null,
       };
 
-  Future<void> _sync() async {
+  void _sync() {
+    _switching = _switching.then((_) => _syncLatest());
+  }
+
+  Future<void> _syncLatest() async {
+    if (_disposed || _slot?.profile.hostId == services.hosts.current?.hostId) return;
+    await _drop();
     final profile = services.hosts.current;
-    if (profile == null) {
-      await _drop();
+    if (_disposed || profile == null) return;
+    final slot = await services.registry.openExclusive(profile);
+    if (_disposed || services.hosts.current?.hostId != profile.hostId) {
+      await services.registry.close(profile.hostId);
       return;
     }
-    if (_slot?.profile.hostId == profile.hostId || _openingFor == profile.hostId) return;
-    _openingFor = profile.hostId;
-    await _drop();
-    final slot = await services.registry.openExclusive(profile);
-    _openingFor = null;
-    if (_disposed) return;
     _attach(slot);
   }
 
   void _attach(HostSlot slot) {
     _slot = slot;
     _policy = ActionPolicy(state: () => slot.state.value);
-    _inbox = InboxModel(slot, _policy!, cache: services.cache);
-    _lists = SurfaceLists(slot, _policy!, cache: services.cache, now: () => services.clock().millisecondsSinceEpoch, prefs: services.prefs);
+    if (!slot.snapshotsRevoked) _attachModels(slot);
     slot.state.addListener(_onSlotState);
     _onSlotState();
+  }
+
+  void _attachModels(HostSlot slot) {
+    _inbox ??= InboxModel(slot, _policy!, cache: services.cache);
+    _lists ??= SurfaceLists(slot, _policy!, cache: services.cache, now: () => services.clock().millisecondsSinceEpoch, prefs: services.prefs);
+  }
+
+  void _dropModels() {
+    _inbox?.dispose();
+    _inbox = null;
+    _lists?.dispose();
+    _lists = null;
   }
 
   Future<void> _drop() async {
     final old = _slot;
     if (old == null) return;
     old.state.removeListener(_onSlotState);
-    _inbox?.dispose();
-    _inbox = null;
-    _lists?.dispose();
-    _lists = null;
+    _dropModels();
     _slot = null;
     await services.registry.close(old.profile.hostId);
     _notify();
@@ -128,8 +148,7 @@ class CurrentHost extends ChangeNotifier {
     services.hosts.removeListener(_sync);
     // 槽由注册表持有、比 CurrentHost 活得久（closeAll 时还会改它的状态）：先摘掉监听，免得销毁后仍被通知。
     _slot?.state.removeListener(_onSlotState);
-    _inbox?.dispose();
-    _lists?.dispose();
+    _dropModels();
     super.dispose();
   }
 }

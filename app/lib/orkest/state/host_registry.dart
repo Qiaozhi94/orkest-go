@@ -68,6 +68,46 @@ class NotLive implements Exception {
   String toString() => 'NotLive(${state.runtimeType})';
 }
 
+/// 多步操作绑定发起时的连接。每次调用重新检查，等待中的流随连接一起结束。
+class LiveHostOperation {
+  LiveHostOperation._(this._slot, this._api, this._lost, this._epoch);
+
+  final HostSlot _slot;
+  final OrkestApi _api;
+  final Completer<ConnState?> _lost;
+  final int _epoch;
+
+  void _check() {
+    if (_slot._closed ||
+        _slot._suspended ||
+        !_slot.state.value.writable ||
+        _slot._snapshotEpoch != _epoch ||
+        !identical(_slot._api, _api) ||
+        !identical(_slot._lost, _lost) ||
+        _lost.isCompleted ||
+        !identical(_slot._registry.slot(_slot.profile.hostId), _slot) ||
+        !identical(_slot._registry.clients.clientFor(_slot.profile.hostId)?.client, _slot._client) ||
+        _slot._client?.mux.state != DshConnectionState.connected) {
+      throw NotLive(_slot.state.value);
+    }
+  }
+
+  Future<R> call<R>(Future<R> Function(OrkestApi api) send) => _slot._call(send, check: _check);
+
+  Future<T?> firstFrame<T>(Stream<T> Function(OrkestApi api) watch, Duration timeout) => call((api) async {
+    final frames = StreamIterator(watch(api));
+    try {
+      final ready = await Future.any([
+        frames.moveNext(),
+        _lost.future.then((_) => false),
+      ]).timeout(timeout, onTimeout: () => false);
+      return ready ? frames.current : null;
+    } finally {
+      await frames.cancel();
+    }
+  });
+}
+
 /// 诊断页的数据（FR-010）。
 class SlotDiagnostics {
   /// 最近 20 次 RPC 与 20 条错误、契约解码状态（FR-010）。
@@ -136,15 +176,16 @@ class _Sub<T> {
   _Sub(this.key, this.open);
   final String key;
   final Stream<T> Function(OrkestApi api) open;
-  late final StreamController<T> controller;
+  late final StreamController<(int, T)> controller;
   StreamSubscription<T>? upstream;
   T? last;
-  bool hasLast = false;
+  Future<void>? cancelling;
+  int generation = 0;
 }
 
 class HostSlot {
   HostSlot._(this._registry, this.profile, this._backoff) {
-    state = ValueNotifier<ConnState>(const Connecting());
+    state = ValueNotifier<ConnState>(const Connecting())..addListener(_protectSnapshots);
   }
 
   final HostRegistry _registry;
@@ -158,6 +199,24 @@ class HostSlot {
   CoreFacts? _facts;
   bool _closed = false;
   bool _suspended = false;
+  bool _snapshotsRevoked = false;
+  int _snapshotEpoch = 0;
+
+  bool get snapshotsRevoked => _snapshotsRevoked;
+
+  void _protectSnapshots() {
+    if (state.value is Live) _snapshotsRevoked = false;
+    if (state.value case RepairNeeded(kind: RepairKind.repair) when !_snapshotsRevoked) {
+      _snapshotsRevoked = true;
+      _snapshotEpoch++;
+      final lost = _lost;
+      if (lost != null) _signal(lost, state.value);
+      for (final sub in _subs.values.toList()) {
+        sub.last = null;
+        unawaited(_stopSub(sub));
+      }
+    }
+  }
   Completer<void> _wake = Completer<void>();
   Completer<ConnState?>? _lost;
   final Map<String, _Sub<Object?>> _subs = {};
@@ -361,16 +420,15 @@ class HostSlot {
     if (f is TransportFailure || f is GatewayError) {
       lost.complete(null);
     } else {
-      lost.complete(stateForFailure(f));
+      final next = stateForFailure(f);
+      lost.complete(next);
+      if (f is DeviceDenied) _set(next);
     }
   }
 
   Future<void> _teardown() async {
-    for (final sub in _subs.values) {
-      await sub.upstream?.cancel();
-      sub.upstream = null;
-    }
     _api = null;
+    await Future.wait(_subs.values.toList().map(_stopSub));
     // 连接归 dsh-go：不关闭 client，只放下引用。
     _client = null;
   }
@@ -378,12 +436,12 @@ class HostSlot {
   Future<void> _close() async {
     _closed = true;
     _poke();
+    final lost = _lost;
+    if (lost != null) _signal(lost, null);
     await _netSub?.cancel();
     await _clientSub?.cancel();
-    final lost = _lost;
-    if (lost != null && !lost.isCompleted) lost.complete(null);
     await _teardown();
-    for (final sub in _subs.values) {
+    for (final sub in _subs.values.toList()) {
       await sub.controller.close();
     }
     _subs.clear();
@@ -392,23 +450,42 @@ class HostSlot {
 
   // ---------------------------------------------------------------- 订阅与调用
 
-  /// 一条跨重连存活的订阅：live 时经 [open] 打开，断线后在下一次 live 时重开；最后一次成功解码的值留作快照（[lastOf]）。
-  /// 同一 [key] 共用一条（广播）；没人听时关掉上游。
-  Stream<T> watch<T>(String key, Stream<T> Function(OrkestApi api) open) {
-    final existing = _subs[key];
-    if (existing != null) return existing.controller.stream.cast<T>();
-    final sub = _Sub<Object?>(key, (api) => open(api).cast<Object?>());
-    sub.controller = StreamController<Object?>.broadcast(
-      onListen: () {
-        if (_api != null) _openSub(sub);
-      },
-      onCancel: () async {
-        await sub.upstream?.cancel();
-        sub.upstream = null;
-      },
-    );
-    _subs[key] = sub;
-    return sub.controller.stream.cast<T>();
+  /// 同一键共享上游。列表保留离线快照，Room 与执行流在无人监听时释放。
+  Stream<T> watch<T>(String key, Stream<T> Function(OrkestApi api) open) => Stream<T>.multi((listener) {
+        if (_closed) {
+          listener.close();
+          return;
+        }
+        final sub = _subs.putIfAbsent(key, () {
+          final entry = _Sub<Object?>(key, (api) => open(api).cast<Object?>());
+          entry.controller = StreamController<(int, Object?)>.broadcast(
+            onListen: () => _openSub(entry),
+            onCancel: () => unawaited(_idleSub(entry)),
+          );
+          return entry;
+        });
+        final subscription = sub.controller.stream.where((frame) => !_snapshotsRevoked && frame.$1 == _snapshotEpoch)
+            .map((frame) => frame.$2 as T).listen(listener.addSync, onError: listener.addError, onDone: listener.close);
+        listener.onCancel = subscription.cancel;
+      }, isBroadcast: true);
+
+  Future<void> _stopSub(_Sub<Object?> sub) {
+    final old = sub.upstream;
+    if (old == null) return sub.cancelling ?? Future<void>.value();
+    sub.upstream = null;
+    sub.generation++;
+    return sub.cancelling = old.cancel().whenComplete(() => sub.cancelling = null);
+  }
+
+  Future<void> _idleSub(_Sub<Object?> sub) async {
+    await _stopSub(sub);
+    if (_closed || !identical(_subs[sub.key], sub)) return;
+    if (sub.controller.hasListener) {
+      _openSub(sub);
+    } else if (sub.key.startsWith('room:') || sub.key.startsWith('exec:')) {
+      _subs.remove(sub.key);
+      await sub.controller.close();
+    }
   }
 
   /// 某条订阅的最后快照（断线 / 只读时界面照旧显示它）。
@@ -422,33 +499,53 @@ class HostSlot {
 
   void _openSub(_Sub<Object?> sub) {
     final api = _api;
-    if (api == null || sub.upstream != null) return;
+    if (_closed || api == null || (_snapshotsRevoked && _pendingLive == null) || sub.upstream != null || sub.cancelling != null) return;
+    final generation = ++sub.generation;
     sub.upstream = sub.open(api).listen(
       (v) {
+        if (generation != sub.generation) return;
         sub.last = v;
-        sub.hasLast = true;
         final pending = _pendingLive;
         if (pending != null) {
           _pendingLive = null;
           _set(pending);
         }
-        sub.controller.add(v);
+        sub.controller.add((_snapshotEpoch, v));
       },
       onError: (Object e) {
+        if (generation != sub.generation) return;
         sub.upstream = null;
         _onFailure(e);
       },
-      onDone: () => sub.upstream = null,
+      onDone: () {
+        if (generation == sub.generation) sub.upstream = null;
+      },
     );
   }
 
+  LiveHostOperation liveOperation() {
+    final api = _api;
+    final lost = _lost;
+    if (api == null || lost == null) throw NotLive(state.value);
+    return LiveHostOperation._(this, api, lost, _snapshotEpoch).._check();
+  }
+
   /// 一元调用：只在 live 时发；失败按类别推状态（传输类触发重连），并把异常原样抛给调用方（UI 显示「未送达」等）。
-  Future<R> call<R>(Future<R> Function(OrkestApi api) f) async {
+  Future<R> call<R>(Future<R> Function(OrkestApi api) f) => _call(f);
+
+  Future<R> _call<R>(Future<R> Function(OrkestApi api) f, {void Function()? check}) async {
+    check?.call();
     final api = _api;
     if (api == null || state.value is! Live) throw NotLive(state.value);
+    final epoch = _snapshotEpoch;
     try {
-      return await f(api);
+      final result = await f(api);
+      if (epoch != _snapshotEpoch) throw NotLive(state.value);
+      check?.call();
+      return result;
     } on RemoteFailure catch (e) {
+      if (epoch != _snapshotEpoch) throw NotLive(state.value);
+      check?.call();
       _onFailure(e);
       rethrow;
     }

@@ -5,6 +5,8 @@ import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.SystemClock
+import io.github.ccch1mneyyy.dsh_app.nativemedia.SpeechGate
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -16,7 +18,11 @@ import kotlin.math.max
  * [finish] 交出字节后即清空自己的缓冲。设备不给 16 kHz 时按 48 / 44.1 kHz 录、交出前重采样。录满 [maxSeconds] 自行停止。
  * 参照 dsh-go@53dc28a2 的 voice/WavRecorder.kt 新写（不带 WAV 头、不分接流式 PCM、不报音量）。
  */
-class PcmRecorder(private val maxSeconds: Int) {
+class PcmRecorder(
+    private val maxSeconds: Int,
+    private val onSilence: (() -> Unit)? = null,
+    private val onPcm: ((ByteArray) -> Unit)? = null,
+) {
     private var record: AudioRecord? = null
     private var thread: Thread? = null
     private var rate = TARGET_RATE
@@ -64,13 +70,16 @@ class PcmRecorder(private val maxSeconds: Int) {
     }
 
     private fun capture(r: AudioRecord) {
-        val chunk = ShortArray(rate * 60 / 1000)
+        val frameSize = (rate * SpeechGate.FRAME_MS / 1000).toInt()
+        val chunk = ShortArray(if (onSilence == null) frameSize * 3 else frameSize)
+        val gate = if (onSilence == null) null else SpeechGate(endSilenceMilliseconds = 2000)
+        var filled = 0
         val bytes = ByteBuffer.allocate(chunk.size * 2).order(ByteOrder.LITTLE_ENDIAN)
         val limit = maxSeconds.toLong() * rate
         var captured = 0L
         while (running) {
             val n = try {
-                r.read(chunk, 0, chunk.size)
+                r.read(chunk, filled, chunk.size - filled)
             } catch (e: RuntimeException) {
                 if (running) failure = IOException("could not read microphone", e)
                 break
@@ -81,10 +90,26 @@ class PcmRecorder(private val maxSeconds: Int) {
                 break
             }
             if (n == 0) continue
-            val take = minOf(n.toLong(), limit - captured).toInt()
+            filled += n
+            if (gate != null && filled < chunk.size) continue
+            val take = minOf(filled.toLong(), limit - captured).toInt()
+            filled = 0
             bytes.clear()
             for (i in 0 until take) bytes.putShort(chunk[i])
             synchronized(pcm) { pcm.write(bytes.array(), 0, take * 2) }
+            if (onPcm != null) {
+                val portion = if (rate == TARGET_RATE) bytes.array().copyOf(take * 2) else {
+                    val sampled = resample(chunk.copyOf(take), rate, TARGET_RATE)
+                    ByteBuffer.allocate(sampled.size * 2).order(ByteOrder.LITTLE_ENDIAN).apply {
+                        for (sample in sampled) putShort(sample)
+                    }.array()
+                }
+                onPcm.invoke(portion)
+            }
+            if (gate?.consume(SpeechGate.levelOf(chunk, take), SystemClock.elapsedRealtime()) == SpeechGate.Edge.END) {
+                onSilence?.invoke()
+                break
+            }
             captured += take
             if (captured >= limit) break
         }

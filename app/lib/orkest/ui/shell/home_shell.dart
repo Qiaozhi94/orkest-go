@@ -22,6 +22,7 @@ import '../adaptive/nav_scope.dart';
 import '../adaptive/nav_state.dart';
 import '../adaptive/window_tier.dart';
 import '../glance/cover_gate.dart';
+import '../glance/cover_archive_queue.dart';
 import '../navigation.dart';
 import '../pages/new_task_home.dart';
 import '../pages/archived_page.dart';
@@ -208,7 +209,13 @@ class _HomeShellState extends ConsumerState<HomeShell> with RestorationMixin {
           listenable: widget.slot.state,
           builder: (context, _) {
             _openDrawer = openDrawer;
-            return DrawerOpener(open: openDrawer, child: _dshMain(context, surface, current, runtime, openDrawer));
+            return DrawerOpener(open: openDrawer, child: Stack(fit: StackFit.expand, children: [
+              _dshMain(context, surface, current, runtime, openDrawer),
+              if (tierOf(MediaQuery.sizeOf(context)) != WindowTier.glance)
+                Positioned(left: 12, right: 12, bottom: MediaQuery.paddingOf(context).bottom + 12,
+                  child: CoverArchiveNotices(queue: ref.read(coverArchiveQueueProvider(widget.slot.profile.hostId))),
+                ),
+            ]));
           },
         ),
         drawerList: (context, onClose) => OrkestDrawerList(state: _drawer, current: current, nav: _nav, onClose: onClose),

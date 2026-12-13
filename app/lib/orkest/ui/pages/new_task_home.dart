@@ -67,7 +67,10 @@ class NewTaskHome extends ConsumerStatefulWidget {
 }
 
 class _NewTaskHomeState extends ConsumerState<NewTaskHome> {
-  late final StartModel _m = StartModel(widget.current.slot!, widget.current.policy);
+  late final _session = ref.read(startSessionsProvider).forHost(widget.current.slot!.profile.hostId);
+  late final StartModel _m = StartModel(widget.current.slot!, widget.current.policy, _session);
+  static const _draftKey = 'new-task:phone';
+  late final _drafts = _session.drafts;
   final _goal = TextEditingController();
   final _focus = FocusNode();
   bool _loading = false;
@@ -81,9 +84,16 @@ class _NewTaskHomeState extends ConsumerState<NewTaskHome> {
   @override
   void initState() {
     super.initState();
-    _goal.addListener(() => _m.goal = _goal.text);
+    _syncDraft();
+    _drafts.addListener(_syncDraft);
+    _goal.addListener(() => _drafts.set(_draftKey, _goal.text));
     _m.slot.state.addListener(_reload);
     _reload();
+  }
+
+  void _syncDraft() {
+    final text = _drafts.snapshot(_draftKey)?.text ?? '';
+    if (text != _goal.text) _goal.text = text;
   }
 
   /// 首页随主壳一起建好，那时可能还没连上：连上（或重连）后组合与项目还没读到就再读一次。
@@ -99,6 +109,7 @@ class _NewTaskHomeState extends ConsumerState<NewTaskHome> {
     _m.slot.state.removeListener(_reload);
     _voice.dispose();
     _m.dispose();
+    _drafts.removeListener(_syncDraft);
     _goal.dispose();
     _focus.dispose();
     super.dispose();
@@ -108,21 +119,18 @@ class _NewTaskHomeState extends ConsumerState<NewTaskHome> {
   bool _room = false;
 
   Future<void> _submit() async {
-    if (_m.submitting || _goal.text.trim().isEmpty || _m.comboRef == null) return;
+    if (_m.submitting || (_m.retryLabel == null && (_goal.text.trim().isEmpty || _m.comboRef == null))) return;
     _m.goal = _goal.text;
-    final room = _room;
-    final out = room ? await _m.startRoom() : await _m.startTask();
+    final out = await _m.submit(task: !_room, onAccepted: _drafts.clearOnAccepted(_draftKey));
     if (!mounted) return;
     final nav = NavScope.navOf(context);
-    final surface = room ? Surface.sessions : Surface.tasks;
     switch (out) {
-      case Started(:final roomId, :final title):
-        final first = _goal.text.trim();
-        _goal.clear();
+      case Started(:final roomId, :final title, :final task, :final firstMessage):
+        final surface = task ? Surface.tasks : Surface.sessions;
         // 就地换成 Room、刚写的那句先以气泡出现（同 dsh-go 新对话发出后仍是同一页，BUG-20261206002）。
-        if (roomId.isNotEmpty) nav?.select(surface, RoomSelection(roomId, title: title, firstMessage: first));
-      case StartedWithoutDispatch(:final roomId, :final title, :final reason):
-        _goal.clear();
+        if (roomId.isNotEmpty) nav?.select(surface, RoomSelection(roomId, title: title, firstMessage: firstMessage));
+      case StartedWithoutDispatch(:final roomId, :final title, :final reason, :final task):
+        final surface = task ? Surface.tasks : Surface.sessions;
         nav?.select(surface, RoomSelection(roomId, title: title, notice: '首派未发出：$reason'));
       default:
         break;
@@ -224,7 +232,7 @@ class _NewTaskHomeState extends ConsumerState<NewTaskHome> {
         };
         final headerHeight = ChatHeader.heightOf(context);
         final message = switch (_m.last) {
-          StartRejected(:final reason) || StartUnknown(:final reason) || StartBlocked(:final reason) => reason,
+          StartRejected(:final reason) || StartUnknown(:final reason) || StartBlocked(:final reason) || StartedTaskLocating(:final reason) => reason,
           _ => null,
         };
         final options = Wrap(alignment: WrapAlignment.center, spacing: 2, children: [
@@ -307,12 +315,18 @@ class _NewTaskHomeState extends ConsumerState<NewTaskHome> {
                             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                             child: Text(message, key: const Key('start-message'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
                           ),
+                        if (_m.retryLabel case final label?)
+                          TextButton(
+                            key: const Key('start-retry'),
+                            onPressed: connected && !_m.submitting ? () => unawaited(_submit()) : null,
+                            child: Text(label),
+                          ),
                         VoiceStatusLine(controller: _voice, local: ref.read(servicesProvider).voice.local),
                         Composer(
                           key: const Key('new-task-composer'),
                           controller: _goal,
                           focusNode: _focus,
-                          connected: connected,
+                          connected: connected && _m.retryLabel == null,
                           running: false,
                           busy: _m.submitting,
                           placeholder: _room ? '第一句话' : '要做什么？交给成员去办',

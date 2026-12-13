@@ -186,6 +186,9 @@ class RoomListModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _rows = const [];
+    _loaded = false;
+    _liveRows = const [];
     writes.dispose();
     slot.state.removeListener(_onConnection);
     native.removeListener(notifyListeners);

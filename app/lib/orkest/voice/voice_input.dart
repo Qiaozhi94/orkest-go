@@ -77,6 +77,10 @@ String formatMegabytes(int bytes) {
 String _needsModelMessage(int bytes) => '本机识别模型还没下载（${formatMegabytes(bytes)}），下载后离线可用';
 const _needsKeyMessage = '云端识别要先在「设置 › 语音」里填 DeepSeek API Key';
 const _permissionMessage = '需要麦克风权限：允许后再按住说话；若选了「不再询问」，请到系统设置里为 atelier-go 打开';
+const _noDefaultDictation = VoiceRefused(
+  VoiceRefusal.noDictation,
+  '系统听写未配置。可到「设置 › 语音」使用本机模型。',
+);
 const _emptyMessage = '没听清：按住麦克风，说完再松开';
 
 enum VoicePhase { idle, starting, listening, recognizing }
@@ -110,11 +114,11 @@ class VoiceInput extends ChangeNotifier {
       }();
 
   /// 按下：立即交出会话句柄，启动在后台进行（结果见 [VoiceSession.started]）。已有会话在进行时，新会话以 [VoiceRefusal.busy] 结束。
-  VoiceSession begin() {
+  VoiceSession begin({bool live = false}) {
     if (_current != null) {
       return VoiceSession._refused(this, const VoiceRefused(VoiceRefusal.busy, '上一段语音还没处理完'));
     }
-    final s = VoiceSession._(this);
+    final s = VoiceSession._(this, live);
     _current = s;
     _set(VoicePhase.starting, null);
     s._run();
@@ -144,8 +148,8 @@ class VoiceInput extends ChangeNotifier {
 }
 
 class VoiceSession {
-  VoiceSession._(this._input) : _refusedNow = null;
-  VoiceSession._refused(this._input, VoiceRefused refused) : _refusedNow = refused {
+  VoiceSession._(this._input, this._live) : _refusedNow = null;
+  VoiceSession._refused(this._input, VoiceRefused refused) : _live = false, _refusedNow = refused {
     _started.complete(refused);
   }
 
@@ -156,6 +160,14 @@ class VoiceSession {
   bool _finishing = false;
   String? _apiKey;
   VoiceEngine? _engine;
+  final bool _live;
+  final _progress = StreamController<VoiceCaptureUpdate>.broadcast();
+  StreamSubscription<VoiceCaptureUpdate>? _liveUpdates;
+  StreamController<Uint8List>? _previewPcm;
+  Future<String>? _previewResult;
+  int _bytesPreviewed = 0;
+
+  Stream<VoiceCaptureUpdate> get progress => _progress.stream;
 
   /// 启动的结果：正在听，或没开始及原因。
   Future<VoiceStart> get started => _started.future;
@@ -165,6 +177,7 @@ class VoiceSession {
   Future<void> _run() async {
     final start = await _start().catchError((Object e) => VoiceRefused(VoiceRefusal.failed, '没能开始听：${_brief(e)}'));
     if (start is VoiceRefused) {
+      await _endPreview();
       _input._release(this);
     } else if (start is VoiceListening) {
       _engine = start.engine;
@@ -187,18 +200,64 @@ class VoiceSession {
     switch (engine) {
       case VoiceEngine.system:
         try {
-          await _seams.dictation.start();
+          final dictation = _seams.dictation;
+          if (_live && dictation is LiveSystemDictation) {
+            _listenLive(dictation.updates);
+            await dictation.startLive();
+          } else {
+            await dictation.start();
+          }
         } on VoicePermissionDenied {
           return const VoiceRefused(VoiceRefusal.permission, _permissionMessage);
+        } on DefaultRecognizerUnavailable {
+          return _noDefaultDictation;
         }
       case VoiceEngine.local:
         final local = _seams.local;
         if (local is ManagedVoiceModel) unawaited(local.prepare().catchError((Object _) {}));
-        if (!await _seams.recorder.start()) return const VoiceRefused(VoiceRefusal.permission, _permissionMessage);
+        if (!await _startRecorder(local: local)) return const VoiceRefused(VoiceRefusal.permission, _permissionMessage);
       case VoiceEngine.cloud:
-        if (!await _seams.recorder.start()) return const VoiceRefused(VoiceRefusal.permission, _permissionMessage);
+        if (!await _startRecorder()) return const VoiceRefused(VoiceRefusal.permission, _permissionMessage);
     }
     return VoiceListening(engine);
+  }
+
+  Future<bool> _startRecorder({LocalVoiceModel? local}) async {
+    final recorder = _seams.recorder;
+    if (!_live || recorder is! LiveVoiceRecorder) return recorder.start();
+    _listenLive(recorder.updates);
+    if (local is LiveLocalVoiceModel) {
+      final pcm = _previewPcm = StreamController<Uint8List>();
+      final result = _previewResult = local.transcribeLive(pcm.stream.takeWhile((_) => !_cancelled), (text) {
+        if (!_progress.isClosed) _progress.add(VoiceCaptureText(text));
+      });
+      // 启动或模型错误可能早于用户松手，finish 会读取原 Future 的错误。
+      unawaited(result.then<void>((_) {}, onError: (Object _) {}));
+    }
+    return recorder.startLive(streamPcm: _previewPcm != null);
+  }
+
+  void _listenLive(Stream<VoiceCaptureUpdate> updates) {
+    _liveUpdates = updates.listen((update) {
+      if (_cancelled || _progress.isClosed) return;
+      if (update case VoiceCapturePcm(:final bytes)) {
+        final pcm = _previewPcm;
+        if (pcm != null && !pcm.isClosed) {
+          _bytesPreviewed += bytes.length;
+          pcm.add(bytes);
+        }
+      } else {
+        _progress.add(update);
+      }
+    });
+  }
+
+  Future<void> _endPreview() async {
+    await _liveUpdates?.cancel();
+    _liveUpdates = null;
+    final pcm = _previewPcm;
+    if (pcm != null && !pcm.isClosed) unawaited(pcm.close());
+    if (!_progress.isClosed) unawaited(_progress.close());
   }
 
   /// 按设置选方式；返回 [VoiceEngine] 或 [VoiceRefused]。
@@ -214,23 +273,27 @@ class VoiceSession {
         if (!local.ready) return VoiceRefused(VoiceRefusal.needsModel, _needsModelMessage(local.sizeBytes), sizeBytes: local.sizeBytes);
         return VoiceEngine.local;
       case VoiceMode.system:
-        if (!await _available()) {
-          return const VoiceRefused(VoiceRefusal.noDictation, '这台手机没有可用的系统听写；可在「设置 › 语音」改用本机模型或云端');
-        }
-        return VoiceEngine.system;
+        return _pickSystem(automatic: false);
       case VoiceMode.auto:
         if (local.ready) return VoiceEngine.local;
-        if (await _available()) return VoiceEngine.system;
-        return const VoiceRefused(VoiceRefusal.noDictation, '这台手机没有可用的系统听写，本机模型也还没就绪；可在「设置 › 语音」下载本机模型或改用云端');
+        return _pickSystem(automatic: true);
     }
   }
 
-  Future<bool> _available() async {
+  Future<Object> _pickSystem({required bool automatic}) async {
     try {
-      return await _seams.dictation.available();
+      if (await _seams.dictation.available()) return VoiceEngine.system;
+    } on DefaultRecognizerUnavailable {
+      return _noDefaultDictation;
     } catch (_) {
-      return false;
+      // 通道异常按系统听写不可用处理。
     }
+    return VoiceRefused(
+      VoiceRefusal.noDictation,
+      automatic
+          ? '这台手机没有可用的系统听写，本机模型也还没就绪；可在「设置 › 语音」下载本机模型或改用云端'
+          : '这台手机没有可用的系统听写；可在「设置 › 语音」改用本机模型或云端',
+    );
   }
 
   /// 松开：停止并识别。启动还没完成时先等它；没开始（被拒）或已取消时得到 [VoiceAborted]。
@@ -250,6 +313,7 @@ class VoiceSession {
     } catch (e) {
       return VoiceProblem('${voiceEngineLabels[start.engine]}没能识别：${_brief(e)}');
     } finally {
+      await _endPreview();
       _input._release(this);
     }
   }
@@ -261,7 +325,15 @@ class VoiceSession {
       case VoiceEngine.local:
         final audio = await _seams.recorder.stop();
         try {
-          return await _seams.local.transcribe(audio.pcm16k);
+          final pcm = _previewPcm;
+          final result = _previewResult;
+          if (pcm == null || result == null) return await _seams.local.transcribe(audio.pcm16k);
+          await _liveUpdates?.cancel();
+          final bytes = audio.pcm16k;
+          // stop 的最终缓冲包括已经发送的前缀，以及尚未到达事件流的末尾。
+          if (_bytesPreviewed < bytes.length) pcm.add(Uint8List.sublistView(bytes, _bytesPreviewed));
+          unawaited(pcm.close());
+          return await result;
         } finally {
           await audio.delete();
         }
@@ -289,6 +361,7 @@ class VoiceSession {
   }
 
   Future<void> _stopEngine() async {
+    await _endPreview();
     try {
       switch (_engine) {
         case VoiceEngine.system:

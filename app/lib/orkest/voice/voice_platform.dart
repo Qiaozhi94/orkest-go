@@ -29,27 +29,67 @@ class VoiceChannel {
   Future<String> requestPermission() async => await invoke<String>('requestPermission') ?? 'denied';
 }
 
-class ChannelRecorder implements VoiceRecorder {
+class ChannelRecorder implements LiveVoiceRecorder {
   ChannelRecorder(this._channel);
   final VoiceChannel _channel;
 
+  final _updates = StreamController<VoiceCaptureUpdate>.broadcast();
+  StreamSubscription<Map<Object?, Object?>>? _sub;
+
   @override
-  Future<bool> start() async {
+  Stream<VoiceCaptureUpdate> get updates => _updates.stream;
+
+  @override
+  Future<bool> start() => _start(live: false, streamPcm: false);
+
+  @override
+  Future<bool> startLive({required bool streamPcm}) => _start(live: true, streamPcm: streamPcm);
+
+  Future<bool> _start({required bool live, required bool streamPcm}) async {
     if (await _channel.requestPermission() != 'granted') return false;
+    final session = _channel.nextSession();
+    if (live) {
+      _sub = _channel.events.listen((event) {
+        if (event['session'] != session) return;
+        if (event['type'] == 'silence') _updates.add(const VoiceCaptureEnd());
+        if (event['type'] == 'pcm') {
+          if (event['bytes'] case final Uint8List bytes) _updates.add(VoiceCapturePcm(bytes));
+        }
+      });
+    }
     try {
-      await _channel.invoke<void>('startRecorder', {'maxSeconds': 118});
+      await _channel.invoke<void>('startRecorder', {'maxSeconds': live ? 60 : 118, if (live) ...{'session': session, 'live': true, 'streamPcm': streamPcm}});
       return true;
     } on PlatformException catch (e) {
+      await _end();
       if (e.code == 'permission') return false;
       rethrow;
     }
   }
 
-  @override
-  Future<RecordedAudio> stop() async => PcmAudio(await _channel.invoke<Uint8List>('stop') ?? Uint8List(0));
+  Future<void> _end() async {
+    final sub = _sub;
+    _sub = null;
+    await sub?.cancel();
+  }
 
   @override
-  Future<void> cancel() => _channel.invoke<void>('cancel');
+  Future<RecordedAudio> stop() async {
+    try {
+      final pcm = await _channel.invoke<Uint8List>('stop');
+      // 平台通道可能交回只读视图。录音副本归 PcmAudio 所有，用完可清零。
+      return PcmAudio(pcm == null ? Uint8List(0) : Uint8List.fromList(pcm));
+    } finally {
+      await _end();
+    }
+  }
+
+  @override
+  Future<void> cancel() async {
+    await _end();
+    await _channel.invoke<void>('cancel');
+  }
+
 }
 
 /// 系统听写失败（`SpeechRecognizer` 的错误码）。
@@ -71,22 +111,34 @@ class DictationError implements Exception {
       };
 }
 
-class ChannelDictation implements SystemDictation {
+const _defaultRecognizerUnavailable = 'default-recognizer-unavailable';
+
+class ChannelDictation implements LiveSystemDictation {
   ChannelDictation(this._channel);
   final VoiceChannel _channel;
 
   StreamSubscription<Map<Object?, Object?>>? _sub;
   Completer<String>? _final;
   String _partial = '';
+  final _updates = StreamController<VoiceCaptureUpdate>.broadcast();
+
+  @override
+  Stream<VoiceCaptureUpdate> get updates => _updates.stream;
 
   @override
   Future<bool> available() async {
     final caps = await _channel.invoke<Map<Object?, Object?>>('capabilities');
+    if (caps?['recognizerUnavailable'] == _defaultRecognizerUnavailable) throw const DefaultRecognizerUnavailable();
     return caps?['recognizer'] == true;
   }
 
   @override
-  Future<void> start() async {
+  Future<void> start() => _start(live: false);
+
+  @override
+  Future<void> startLive() => _start(live: true);
+
+  Future<void> _start({required bool live}) async {
     await _end();
     final permission = await _channel.requestPermission();
     if (permission != 'granted') throw VoicePermissionDenied(blocked: permission == 'blocked');
@@ -100,8 +152,12 @@ class ChannelDictation implements SystemDictation {
       switch (e['type']) {
         case 'partial':
           _partial = e['text'] as String? ?? _partial;
+          if (live) _updates.add(VoiceCaptureText(_partial));
+        case 'speech':
+          if (live) _updates.add(const VoiceCaptureSpeech());
         case 'final':
           done.complete(e['text'] as String? ?? '');
+          if (live) _updates.add(const VoiceCaptureEnd());
         case 'error':
           final code = (e['code'] as num?)?.toInt() ?? 5;
           // 没听到话（NO_MATCH / SPEECH_TIMEOUT）不是故障：得到空文本。
@@ -110,15 +166,18 @@ class ChannelDictation implements SystemDictation {
           } else {
             done.completeError(code == 9 ? const VoicePermissionDenied() : DictationError(code));
           }
+          if (live) _updates.add(const VoiceCaptureEnd());
         case 'end':
           if (!done.isCompleted) done.complete(_partial);
+          if (live) _updates.add(const VoiceCaptureEnd());
       }
     });
     try {
-      await _channel.invoke<void>('startRecognizer', {'session': session});
+      await _channel.invoke<void>('startRecognizer', {'session': session, if (live) 'live': true});
     } on PlatformException catch (e) {
       await _end();
       if (e.code == 'permission') throw const VoicePermissionDenied();
+      if (e.code == _defaultRecognizerUnavailable) throw const DefaultRecognizerUnavailable();
       rethrow;
     }
   }
