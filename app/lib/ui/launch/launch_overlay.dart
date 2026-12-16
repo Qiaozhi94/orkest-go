@@ -229,7 +229,17 @@ class _LaunchOverlayState extends State<LaunchOverlay> with TickerProviderStateM
     }
     final snapshot = _c.snapshot;
     final media = MediaQuery.of(context);
-    final layout = LaunchLayout(cover: _c.iconSquare(media.size, media.devicePixelRatio));
+    // BUG-20261215010：竖屏外屏带单侧镜头切口（如 MIX Flip 2 1208×1392）时，把启动图标落定位置与字标区域
+    // 居中到避开镜头的可用区；系统 Splash 未画图标时首帧直接居中，已画图标时从系统位置平滑移入避免跳变。
+    final portraitCutout = media.size.width <= media.size.height && media.padding.left != media.padding.right;
+    final safeLeft = portraitCutout ? media.padding.left : 0.0;
+    final safeRight = portraitCutout ? media.padding.right : 0.0;
+    final safeCenterX = portraitCutout ? (safeLeft + (media.size.width - safeRight)) / 2 : null;
+    final rawCover = _c.iconSquare(media.size, media.devicePixelRatio);
+    final coverRect = safeCenterX != null && !_c.systemIcon
+        ? Rect.fromCenter(center: Offset(safeCenterX, rawCover.center.dy), width: rawCover.width, height: rawCover.height)
+        : rawCover;
+    final layout = LaunchLayout(cover: coverRect, settledCenterX: safeCenterX);
     final leaving = _c.phase == LaunchPhase.leaving;
     final cover = _c.phase == LaunchPhase.cover;
     final custom = _c.custom;
@@ -263,6 +273,8 @@ class _LaunchOverlayState extends State<LaunchOverlay> with TickerProviderStateM
                             snapshot: snapshot,
                             frame: frame,
                             layout: layout,
+                            wordmarkLeft: safeLeft,
+                            wordmarkRight: safeRight,
                             showWordmark: !_c.showsCustom,
                             // The system's picture had the icon: it is there from the start. Else
                             // nothing at first (the page alone, like the system's), then it comes
@@ -321,6 +333,8 @@ class LaunchMark extends StatelessWidget {
     required this.snapshot,
     required this.frame,
     required this.layout,
+    this.wordmarkLeft = 0,
+    this.wordmarkRight = 0,
     this.showWordmark = true,
     this.iconOpacity = 1,
   });
@@ -328,6 +342,8 @@ class LaunchMark extends StatelessWidget {
   final LaunchSnapshot snapshot;
   final LaunchFrame frame;
   final LaunchLayout layout;
+  final double wordmarkLeft;
+  final double wordmarkRight;
   final bool showWordmark;
 
   /// How much of the icon shows (it comes in when the system's picture had none).
@@ -354,8 +370,8 @@ class LaunchMark extends StatelessWidget {
         ),
         if (showWordmark && frame.wordmarkOpacity > 0)
           Positioned(
-            left: 0,
-            right: 0,
+            left: wordmarkLeft,
+            right: wordmarkRight,
             top: layout.wordmarkTop + frame.wordmarkRise,
             height: layout.wordmarkHeight,
             child: Opacity(

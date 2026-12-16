@@ -205,6 +205,20 @@ class RoomModel extends ChangeNotifier {
     return c != 0 ? c : (a['participant_id'] as String).compareTo(b['participant_id'] as String);
   }
 
+  static String _dispatchTime(Map<String, Object?> d) =>
+      (d['confirmed_at'] as String?) ?? (d['created_at'] as String);
+
+  static String _dispatchActivity(Map<String, Object?> d) =>
+      (d['submitted_at'] as String?) ?? _dispatchTime(d);
+
+  static bool _hiddenRecommendation(Map<String, Object?> d) =>
+      d['origin'] != 'user' && d['confirmed_at'] == null && d['recommendation_outcome'] == 'expired';
+
+  static int _byDispatchTime(Map<String, Object?> a, Map<String, Object?> b) {
+    final c = _dispatchTime(a).compareTo(_dispatchTime(b));
+    return c != 0 ? c : (a['dispatch_id'] as String).compareTo(b['dispatch_id'] as String);
+  }
+
   /// Room 里 active 的成员，按进 Room 的先后排（BUG-20261206001）。
   List<MemberChip> get members {
     final out = <MemberChip>[];
@@ -213,7 +227,7 @@ class RoomModel extends ChangeNotifier {
     for (final p in active) {
       final id = p['participant_id'] as String;
       final mine = dispatches.where((d) => d['target_participant_id'] == id).toList()
-        ..sort((a, b) => (a['created_at'] as String).compareTo(b['created_at'] as String));
+        ..sort((a, b) => _dispatchActivity(a).compareTo(_dispatchActivity(b)));
       Map<String, Object?>? exec;
       for (final d in mine.reversed) {
         exec = executionOf(d['dispatch_id'] as String);
@@ -241,20 +255,42 @@ class RoomModel extends ChangeNotifier {
     return out;
   }
 
-  /// 时间线：消息与派工按时间排（派工挂在它的执行回答上）。
+  /// 时间线（BUG-20261215001，对齐 web `timelineOf`）：消息按 seq/时间排，有来源消息的派工紧跟其来源消息之后，
+  /// 无来源消息的派工按 confirmed_at ?? created_at 插到消息块之间；过期且未确认的推荐不进时间线。
   List<Object> get timeline {
-    final items = <(String, int, Object)>[];
-    for (final m in messages) {
-      items.add((m['created_at'] as String, 0, m));
-    }
-    for (final d in dispatches) {
-      items.add((d['created_at'] as String, 1, d));
-    }
-    items.sort((a, b) {
-      final c = a.$1.compareTo(b.$1);
-      return c != 0 ? c : a.$2.compareTo(b.$2);
+    final sortedMsgs = [...messages]..sort((a, b) {
+      final sa = (a['seq'] as num?)?.toInt();
+      final sb = (b['seq'] as num?)?.toInt();
+      if (sa != null && sb != null && sa != sb) return sa.compareTo(sb);
+      return (a['created_at'] as String).compareTo(b['created_at'] as String);
     });
-    return [for (final i in items) i.$3];
+    final msgIds = {for (final m in sortedMsgs) m['message_id'] as String};
+    final visibleDispatches = [for (final d in dispatches) if (!_hiddenRecommendation(d)) d]..sort(_byDispatchTime);
+    final bySource = <String, List<Map<String, Object?>>>{};
+    final orphans = <Map<String, Object?>>[];
+    for (final d in visibleDispatches) {
+      final src = d['source_message_id'] as String?;
+      if (src != null && msgIds.contains(src)) {
+        (bySource[src] ??= []).add(d);
+      } else {
+        orphans.add(d);
+      }
+    }
+    final out = <Object>[];
+    var nextOrphan = 0;
+    for (final m in sortedMsgs) {
+      final mAt = m['created_at'] as String;
+      while (nextOrphan < orphans.length && _dispatchTime(orphans[nextOrphan]).compareTo(mAt) < 0) {
+        out.add(orphans[nextOrphan++]);
+      }
+      out.add(m);
+      final linked = bySource[m['message_id'] as String];
+      if (linked != null) out.addAll(linked);
+    }
+    while (nextOrphan < orphans.length) {
+      out.add(orphans[nextOrphan++]);
+    }
+    return out;
   }
 
   bool isUserMessage(Map<String, Object?> m) => m['author_participant_id'] == _userParticipant();

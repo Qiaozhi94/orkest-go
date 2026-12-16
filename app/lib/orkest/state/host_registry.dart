@@ -130,13 +130,20 @@ class HostRegistry {
     required this.network,
     Backoff Function()? backoff,
     this.readyTimeout = const Duration(seconds: 15),
-  }) : _backoff = backoff ?? Backoff.new;
+    this.startupGrace = const Duration(seconds: 10),
+    DateTime Function()? clock,
+  })  : _backoff = backoff ?? Backoff.new,
+        _clock = clock ?? DateTime.now;
 
   final HostClientSource clients;
   final ContractSchema schema;
   final NetworkMonitor network;
   final Backoff Function() _backoff;
   final Duration readyTimeout;
+
+  /// 冷启动 / 恢复前台建连宽限期（BUG-20261216001）：宽限期内暂态未连上保持 [Connecting]，超时后再降级 [Snapshot]。
+  final Duration startupGrace;
+  final DateTime Function() _clock;
   final Map<String, HostSlot> _slots = {};
 
   Iterable<HostSlot> get slots => _slots.values;
@@ -185,6 +192,7 @@ class _Sub<T> {
 
 class HostSlot {
   HostSlot._(this._registry, this.profile, this._backoff) {
+    _connectStartedAt = _registry._clock();
     state = ValueNotifier<ConnState>(const Connecting())..addListener(_protectSnapshots);
   }
 
@@ -193,6 +201,8 @@ class HostSlot {
   final Backoff _backoff;
   late final ValueNotifier<ConnState> state;
   final diagnostics = SlotDiagnostics();
+
+  DateTime? _connectStartedAt;
 
   DshClient? _client;
   OrkestApi? _api;
@@ -244,6 +254,7 @@ class HostSlot {
   void recheck() {
     final client = _registry.clients.clientFor(profile.hostId)?.client;
     if (client != null && client.mux.state == DshConnectionState.unauthorized) client.mux.reconnect();
+    _connectStartedAt = _registry._clock();
     _backoff.reset();
     _poke();
   }
@@ -263,6 +274,7 @@ class HostSlot {
   void resume() {
     if (_closed || !_suspended) return;
     _suspended = false;
+    _connectStartedAt = _registry._clock();
     _set(const Connecting());
     _poke();
   }
@@ -320,6 +332,7 @@ class HostSlot {
       if (_closed) break;
       if (_suspended) continue;
       if (result is Live) {
+        _connectStartedAt = null;
         _backoff.reset();
         // 有人听的订阅先要到第一帧才算在线：流打开即被门控拒绝（Core 未就绪）时不先闪成在线（spec §5）。
         final waiting = _subs.values.where((s) => s.controller.hasListener).toList();
@@ -349,6 +362,20 @@ class HostSlot {
           _set(const Snapshot('连接已断开'));
         }
       } else {
+        // BUG-20261216001：冷启动 / 恢复前台宽限期内，暂态未连上（Snapshot）继续保持 Connecting 转圈等待，
+        // 避免 dsh-remote 尚在握手时瞬间闪「连接失败 / 快照」；确定性错误（无网 / 鉴权 / 只读等）照常立即呈现。
+        final startedAt = _connectStartedAt;
+        if (result is Snapshot && startedAt != null) {
+          final remaining = _registry.startupGrace - _registry._clock().difference(startedAt);
+          if (remaining > Duration.zero) {
+            await _teardown();
+            if (_closed) break;
+            final wait = _backoff.next();
+            await _sleepOrWake(wait < remaining ? wait : remaining);
+            continue;
+          }
+        }
+        _connectStartedAt = null;
         _set(result);
         await _teardown();
         await _applyEffects(result);

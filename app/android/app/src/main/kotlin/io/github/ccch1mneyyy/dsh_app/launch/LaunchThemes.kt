@@ -43,11 +43,13 @@ internal object LaunchThemes {
     data class Custom(val backdrop: String, val edge: Int?)
 
     /**
-     * The theme for the next launches: the custom launch screen's plain colour, else [icon]'s.
-     * [dark]: the system is in dark mode now (the page colour follows it).
+     * The theme for the next launches: the custom launch screen's plain colour, else [BLANK].
+     * ATELIER PATCH 15（BUG-20261215010）：Android 12+ 系统 Splash 图标永远按完整物理窗居中，
+     * 在 MIX Flip 2 竖屏外屏（1208×1392、右侧 398px 镜头）会偏在整屏中央；固定使用无图标纯底色主题
+     * （@drawable/launch_icon_none），由 Flutter 启动层按外屏可用区精确居中绘制图标。
      */
     fun next(custom: Custom?, dark: Boolean, icon: () -> String): String =
-        if (custom != null) plain(custom, dark) else forIcon(icon())
+        if (custom != null) plain(custom, dark) else BLANK
 
     /** An icon-less splash on the colour nearest the custom picture's background. */
     fun plain(custom: Custom, dark: Boolean): String = when (custom.backdrop) {

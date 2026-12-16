@@ -345,9 +345,14 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage> with Tick
     final gutter = sheet ? kSheetGutter : 16.0;
     // The page on a wide window (a phone on its side): hero, tabs and
     // content keep the reading column, centred; the bar's keys stay at the
-    // edges, like every page's.
+    // edges, like every page's. Portrait cover screens keep asymmetric insets
+    // on one side only (BUG-20261215010).
+    final size = MediaQuery.sizeOf(context);
+    final horizontalInset = size.width > size.height
+        ? 2 * sideInsetFor(padding)
+        : padding.left + padding.right;
     final column = _mode == SessionDetailMode.page
-        ? AppPage.sideFor(MediaQuery.sizeOf(context).width - 2 * sideInsetFor(padding))
+        ? AppPage.sideFor(size.width - horizontalInset)
         : 0.0;
 
     final barHeight = switch (_mode) {

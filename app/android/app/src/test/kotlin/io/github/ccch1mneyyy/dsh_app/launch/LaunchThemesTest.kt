@@ -88,9 +88,9 @@ class LaunchThemesTest {
         }
     }
 
-    @Test fun theNextLaunchesShowTheChosenIcon() {
+    @Test fun theNextLaunchesStayBlankForCoverScreenIconCentering() {
         for (variant in LauncherIcons.variants) {
-            assertEquals(LaunchThemes.forIcon(variant), LaunchThemes.next(custom = null, dark = false) { variant })
+            assertEquals(LaunchThemes.BLANK, LaunchThemes.next(custom = null, dark = false) { variant })
         }
         assertEquals("LaunchTheme.Night", LaunchThemes.forIcon(LauncherIcons.NIGHT))
     }
@@ -112,13 +112,13 @@ class LaunchThemesTest {
         assertEquals(LaunchThemes.BLANK, next("edge", null))
     }
 
-    @Test fun onlyAnIconSplashReadsTheLauncherIcon() {
+    @Test fun blankSplashDoesNotNeedToReadLauncherIcon() {
         var reads = 0
         val icon = { reads++; LauncherIcons.NIGHT }
         assertEquals(LaunchThemes.BLACK, LaunchThemes.next(LaunchThemes.Custom("black", null), false, icon))
         assertEquals(0, reads)
-        assertEquals(LaunchThemes.forIcon(LauncherIcons.NIGHT), LaunchThemes.next(null, false, icon))
-        assertEquals(1, reads)
+        assertEquals(LaunchThemes.BLANK, LaunchThemes.next(null, false, icon))
+        assertEquals(0, reads)
     }
 
     @Test fun onlyTheChosenIconsOwnThemeShowsIt() {

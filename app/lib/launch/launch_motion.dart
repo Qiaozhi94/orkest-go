@@ -41,10 +41,19 @@ class LaunchFrame {
 /// The launch lockup: the icon where the system left it, and where it settles above the
 /// wordmark.
 class LaunchLayout {
-  LaunchLayout({required this.cover, this.wordmarkHeight = LaunchMotion.wordmarkSize * LaunchMotion.wordmarkLine});
+  LaunchLayout({
+    required this.cover,
+    this.settledCenterX,
+    this.wordmarkHeight = LaunchMotion.wordmarkSize * LaunchMotion.wordmarkLine,
+  });
 
   /// The icon as the system drew it (logical pixels, in the screen).
   final Rect cover;
+
+  /// Optional horizontal resting centre (portrait flip cover screens keep the
+  /// settled lockup centred in the usable area clear of the camera cutout;
+  /// BUG-20261215010).
+  final double? settledCenterX;
 
   /// The wordmark's line height.
   final double wordmarkHeight;
@@ -55,7 +64,7 @@ class LaunchLayout {
 
   /// The icon at rest.
   Rect get settled => Rect.fromCenter(
-    center: cover.center.translate(0, -rise),
+    center: Offset(settledCenterX ?? cover.center.dx, cover.center.dy - rise),
     width: cover.width * LaunchMotion.settledScale,
     height: cover.height * LaunchMotion.settledScale,
   );

@@ -281,10 +281,11 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
                 fit: StackFit.expand,
                 children: [
                   LaunchUnder(
-                    // ATELIER PATCH 15（F044 T048，FR-019）：Orkest 挂着时外屏档连同根导航器上的 dsh-go 页面一起藏起、显示外屏界面。
+                    // ATELIER PATCH 15（F044 T048，FR-019；BUG-20261215010）：Orkest 挂着时外屏档连同根导航器上的 dsh-go 页面一起藏起、显示外屏界面。
+                    // RootCoverLayer 置于 MirroredSideInsets 外层：外屏保留系统真实的单侧镜头 inset（不被镜像到另一侧压半），主屏横屏照常对称镜像。
                     child: Platform.operatingSystem == 'ohos'
-                        ? EasedKeyboardInset(child: MirroredSideInsets(child: RootCoverLayer(child: child!)))
-                        : MirroredSideInsets(child: RootCoverLayer(child: child!)),
+                        ? EasedKeyboardInset(child: RootCoverLayer(child: MirroredSideInsets(child: child!)))
+                        : RootCoverLayer(child: MirroredSideInsets(child: child!)),
                   ),
                   const LaunchLayer(),
                 ],

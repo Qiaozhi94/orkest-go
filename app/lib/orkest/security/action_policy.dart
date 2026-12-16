@@ -96,7 +96,8 @@ final class NotAllowed extends ActionBlocked {
 /// 连接状态 → 写按钮置灰时写的原因（交互稿 LOCKED）。
 String? writeBlockedLabel(ConnState s) => switch (s) {
       Live() => null,
-      Snapshot() || Offline() || Connecting() => '离线，连上后再试',
+      Connecting() => '连接中，请稍候',
+      Snapshot() || Offline() => '离线，连上后再试',
       CoreUnreadyState() => 'Orkest 核心未就绪',
       ReadOnly() => '只读：请升级 App',
       RepairNeeded() => '需重新登录',

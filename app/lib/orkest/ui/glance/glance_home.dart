@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/services.dart';
 import '../../dsh_sessions/dsh_cards.dart';
 import '../../security/action_policy.dart';
+import '../../state/connection_machine.dart';
 import '../../state/current_host.dart';
 import '../../state/inbox.dart';
 import '../../state/runtime.dart';
@@ -65,6 +66,9 @@ class GlanceContext {
 
   /// 写按钮置灰的原因（连接不在 live）；null = 可写。
   String? get blocked => current.slot == null ? '没有连上 Host' : writeBlockedLabel(current.slot!.state.value);
+
+  /// 冷启动 / 恢复前台建连宽限期内（BUG-20261216001）：外屏转圈提示「连接中…」，不报离线告警。
+  bool get connecting => current.slot?.state.value is Connecting;
 
   /// 外屏界面要跟着变的一切。
   Listenable get listenable {
@@ -360,6 +364,14 @@ class _GlanceHomeState extends State<GlanceHome> {
   }
 
   Widget _blockedPill(CoverPalette p) {
+    if (_g.connecting) {
+      return Container(
+        key: const Key('glance-connecting'),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(999)),
+        child: Text('连接中…', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: p.mute)),
+      );
+    }
     final b = _g.blocked;
     if (b == null) return const SizedBox.shrink();
     return Container(
@@ -384,7 +396,15 @@ class _GlanceHomeState extends State<GlanceHome> {
           child: Row(
             children: [
               const SizedBox(width: 10),
-              Container(width: 7, height: 7, decoration: BoxDecoration(shape: BoxShape.circle, color: _g.blocked == null ? p.green : p.faint)),
+              if (_g.connecting)
+                SizedBox(
+                  key: const Key('glance-connecting-spinner'),
+                  width: 10,
+                  height: 10,
+                  child: CircularProgressIndicator(strokeWidth: 1.6, color: p.mute),
+                )
+              else
+                Container(width: 7, height: 7, decoration: BoxDecoration(shape: BoxShape.circle, color: _g.blocked == null ? p.green : p.faint)),
               const SizedBox(width: 6),
               Flexible(
                 child: Text(_g.hostName, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: p.ink)),

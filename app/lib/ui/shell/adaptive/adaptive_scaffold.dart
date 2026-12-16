@@ -199,11 +199,13 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold> with TickerProvider
     final panelExtent = expanded && _panelChild != null ? panelFull * shown : 0.0;
     // The chat keeps clear of the system insets at its edges: on a phone
     // (on its side) the larger one on both sides (`side_insets.dart`), on a
-    // wide window the rail or sidebar takes the left one and the panel, or
-    // the chat itself, the right one.
+    // portrait cover screen only the actual side with the cutout (BUG-20261215010),
+    // and on a wide window the rail or sidebar takes the left one and the panel,
+    // or the chat itself, the right one.
+    final landscape = window.width > window.height;
     final mirrored = expanded ? 0.0 : sideInsetFor(inset);
-    final chatLeft = expanded ? leftExtent : mirrored;
-    final chatRight = expanded ? math.max(panelExtent, inset.right) : mirrored;
+    final chatLeft = expanded ? leftExtent : (landscape ? mirrored : inset.left);
+    final chatRight = expanded ? math.max(panelExtent, inset.right) : (landscape ? mirrored : inset.right);
     final chatWidth = (window.width - chatLeft - chatRight).clamp(0.0, window.width);
 
     return Stack(

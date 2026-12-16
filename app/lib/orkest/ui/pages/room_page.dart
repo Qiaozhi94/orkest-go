@@ -347,8 +347,8 @@ class _RoomPageState extends State<RoomPage> {
       key: ValueKey('dispatch-$id'),
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        // 回答上方一行：谁 · 什么时候；下一行是 dsh-go 回合过程那样的一行状态，点开看工具调用。
-        Text('$label · ${ago(DateTime.parse(d['created_at'] as String), _now(context))}', style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+        // 回答上方一行：谁 · 什么时候（采纳的推荐取确认时刻，BUG-20261215001）；下一行是 dsh-go 回合过程那样的一行状态，点开看工具调用。
+        Text('$label · ${ago(DateTime.parse((d['confirmed_at'] as String?) ?? (d['created_at'] as String)), _now(context))}', style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         InkWell(
           borderRadius: BorderRadius.circular(8),
           onTap: execId == null

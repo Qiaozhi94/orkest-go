@@ -20,10 +20,15 @@ double sideInsetFor(EdgeInsets padding) => math.max(padding.left, padding.right)
 
 /// [media] for content [inset] in from both sides: narrower by both insets,
 /// with no horizontal system insets left (they are behind it now).
-MediaQueryData sideTrimmed(MediaQueryData media, double inset) {
+MediaQueryData sideTrimmed(MediaQueryData media, double inset) =>
+    sideTrimmedEdges(media, left: inset, right: inset);
+
+/// [media] for content inset by [left] and [right] horizontally (asymmetric on
+/// portrait flip-phone cover screens such as MIX Flip 2; BUG-20261215010).
+MediaQueryData sideTrimmedEdges(MediaQueryData media, {required double left, required double right}) {
   EdgeInsets trim(EdgeInsets e) => EdgeInsets.fromLTRB(0, e.top, 0, e.bottom);
   return media.copyWith(
-    size: Size(math.max(0, media.size.width - 2 * inset), media.size.height),
+    size: Size(math.max(0, media.size.width - left - right), media.size.height),
     padding: trim(media.padding),
     viewPadding: trim(media.viewPadding),
     viewInsets: trim(media.viewInsets),
@@ -45,10 +50,12 @@ class SideSafeArea extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
-    final inset = sideInsetFor(media.padding);
+    final landscape = media.size.width > media.size.height;
+    final left = landscape ? sideInsetFor(media.padding) : media.padding.left;
+    final right = landscape ? sideInsetFor(media.padding) : media.padding.right;
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: inset),
-      child: MediaQuery(data: sideTrimmed(media, inset), child: child),
+      padding: EdgeInsets.only(left: left, right: right),
+      child: MediaQuery(data: sideTrimmedEdges(media, left: left, right: right), child: child),
     );
   }
 }
@@ -84,6 +91,9 @@ class MirroredSideInsets extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
+    // ATELIER PATCH 15（BUG-20261215010）：仅横屏（width > height）镜像单侧切口保持居中；
+    // 竖屏外屏（如 MIX Flip 2 1208×1392）单侧镜头切口占宽 1/3，镜像到对侧会把全部 dsh-go 页面压成半宽。
+    if (media.size.width <= media.size.height) return child;
     final cutout = Platform.operatingSystem == 'ohos' ? cutoutInset(media) : 0.0;
     return MediaQuery(
       data: media.copyWith(padding: mirror(media.padding, cutout), viewPadding: mirror(media.viewPadding, cutout)),

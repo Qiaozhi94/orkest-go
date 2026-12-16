@@ -159,9 +159,18 @@ class _AppPageState extends State<AppPage> {
     final top = padding.top + barHeight;
     // Wide windows: one centred column (zero on phones). A phone on its side
     // keeps the column and the bar's keys clear of the cutout or navigation
-    // bar, on both sides alike.
-    final inset = sideInsetFor(padding);
-    final side = EdgeInsets.symmetric(horizontal: AppPage.sideFor(MediaQuery.sizeOf(context).width, inset: inset));
+    // bar, on both sides alike. Portrait flip cover screens keep asymmetric
+    // camera cutouts on one side only (BUG-20261215010).
+    final size = MediaQuery.sizeOf(context);
+    final landscape = size.width > size.height;
+    final leftInset = landscape ? sideInsetFor(padding) : padding.left;
+    final rightInset = landscape ? sideInsetFor(padding) : padding.right;
+    final side = landscape
+        ? EdgeInsets.symmetric(horizontal: AppPage.sideFor(size.width, inset: leftInset))
+        : EdgeInsets.only(
+            left: leftInset + AppPage.sideFor(size.width - leftInset - rightInset),
+            right: rightInset + AppPage.sideFor(size.width - leftInset - rightInset),
+          );
     Widget? header;
     if (widget.hero case final hero?) {
       header = hero;
@@ -245,7 +254,7 @@ class _AppPageState extends State<AppPage> {
                 height: barHeight,
                 child: BackdropGroup(
                   child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 12 + inset),
+                    padding: EdgeInsets.only(left: 12 + leftInset, right: 12 + rightInset),
                     child: NavigationToolbar(
                       centerMiddle: true,
                       middleSpacing: 8,

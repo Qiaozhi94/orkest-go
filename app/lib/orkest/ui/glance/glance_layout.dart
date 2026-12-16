@@ -76,7 +76,20 @@ class GlanceFrame extends StatelessWidget {
         final bounds = safe.intersect(available);
         if (bounds.isEmpty) return const SizedBox.shrink();
         return Stack(
-          children: [Positioned.fromRect(rect: bounds, child: child)],
+          children: [
+            Positioned.fromRect(
+              rect: bounds,
+              // BUG-20261215010：外框已按真实安全区与切口定位，消费系统 padding 防止子列表/组件二次缩窄。
+              child: MediaQuery.removePadding(
+                context: context,
+                removeLeft: true,
+                removeTop: true,
+                removeRight: true,
+                removeBottom: true,
+                child: child,
+              ),
+            ),
+          ],
         );
       },
     );
