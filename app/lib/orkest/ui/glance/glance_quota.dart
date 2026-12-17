@@ -64,11 +64,20 @@ class CoverQuota {
   final Map<String, Object?>? local;
   final Map<String, Object?>? member;
 
-  /// 卡片上的两条：5H 与 Wk（没有时取前两个有读数的窗口）。
+  /// 卡片上的两条：单分组取 5H 与 Wk；多分组（如 agy 的 G·5H / G·Wk / C·5H / C·Wk）取最紧张的 2 条。
   List<QuotaWindow> get main {
     final known = [for (final w in windows) if (w.label != 'Obs') w];
     final pick = [for (final w in known) if (w.label == '5H' || w.label == 'Wk') w];
-    return (pick.isEmpty ? known : pick).take(2).toList();
+    if (pick.isNotEmpty) return pick.take(2).toList();
+    if (known.length <= 2) return known;
+    final indexed = known.indexed.toList()
+      ..sort((a, b) {
+        final ua = a.$2.used ?? -1;
+        final ub = b.$2.used ?? -1;
+        final c = ub.compareTo(ua);
+        return c != 0 ? c : a.$1.compareTo(b.$1);
+      });
+    return [for (final (_, w) in indexed.take(2)) w];
   }
 
   /// 最紧张的那个窗口的已用百分比；没有读数为 -1。
@@ -108,6 +117,18 @@ CoverQuota coverQuotaOf(RuntimeExecutorView e) {
       windows.add(QuotaWindow(label: 'Obs', long: 'Observed limit', used: used, resetsAt: resets));
       continue;
     }
+    final sep = label.indexOf(' · ');
+    if (sep > 0) {
+      final group = label.substring(0, sep).trim();
+      final winRaw = label.substring(sep + 3).trim();
+      final wn = windowName(winRaw);
+      final winShort = wn == '7D' ? 'Wk' : wn;
+      final tag = _groupTagOf(group);
+      final short = '$tag·$winShort';
+      final long = '$group · ${winShort == 'Wk' ? 'Week' : winShort}';
+      windows.add(QuotaWindow(label: short, long: long, used: used, resetsAt: resets));
+      continue;
+    }
     final n = windowName(label);
     final short = n == '7D' ? 'Wk' : n;
     final long = switch (short) {
@@ -125,6 +146,13 @@ CoverQuota coverQuotaOf(RuntimeExecutorView e) {
   };
   windows.sort((a, b) => order(a).compareTo(order(b)));
   return CoverQuota(executorId: e.executorId, name: name, windows: windows, local: local, member: member);
+}
+
+String _groupTagOf(String group) {
+  final lower = group.toLowerCase();
+  if (lower.startsWith('gemini')) return 'G';
+  if (lower.startsWith('claude') || lower.contains('gpt')) return 'C';
+  return group.isEmpty ? '?' : group.substring(0, group.length >= 2 ? 2 : 1).toUpperCase();
 }
 
 /// 最紧张的在前：有读数的按最高已用倒序 → 按量计费 → 读不出（交互稿 c2quota）。
@@ -271,7 +299,10 @@ class QuotaCard extends StatelessWidget {
           child: Row(
             key: Key('glance-qwin:${quota.executorId}:${w.label}'),
             children: [
-              SizedBox(width: 28, child: Text(w.label, maxLines: 1, softWrap: false, overflow: TextOverflow.clip, style: coverMono.copyWith(fontSize: 11, color: p.mute))),
+              SizedBox(
+                width: quota.main.any((x) => x.label.length > 2) ? 38 : 28,
+                child: Text(w.label, maxLines: 1, softWrap: false, overflow: TextOverflow.clip, style: coverMono.copyWith(fontSize: 11, color: p.mute)),
+              ),
               Expanded(child: QuotaBar(used: w.used)),
               SizedBox(
                 width: 38,

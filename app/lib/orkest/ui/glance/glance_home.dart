@@ -94,7 +94,7 @@ class GlanceHome extends StatefulWidget {
   State<GlanceHome> createState() => _GlanceHomeState();
 }
 
-class _GlanceHomeState extends State<GlanceHome> {
+class _GlanceHomeState extends State<GlanceHome> with WidgetsBindingObserver {
   late final GlanceContext _g;
   late final CoverContinuation _holder;
   late final StartModel _start;
@@ -118,6 +118,7 @@ class _GlanceHomeState extends State<GlanceHome> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final container = ProviderScope.containerOf(context, listen: false);
     _holder = container.read(coverContinuationProvider);
     final slot = widget.current.slot!;
@@ -134,7 +135,7 @@ class _GlanceHomeState extends State<GlanceHome> {
         clock: widget.services.clock,
       ),
       dsh: dsh,
-      runtime: RuntimeModel(slot),
+      runtime: RuntimeModel(slot, clock: widget.services.clock),
       marks: CoverMarks(),
       actions: CoverActions(slot, policy, dsh),
       archives: container.read(coverArchiveQueueProvider(slot.profile.hostId)),
@@ -165,7 +166,15 @@ class _GlanceHomeState extends State<GlanceHome> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _page == CoverPage.quota) {
+      unawaited(_g.runtime.refreshIfStale());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _toastTimer?.cancel();
     _surfaceLists.removeListener(_reconcileMarks);
     _g.rooms.dispose();
@@ -199,6 +208,9 @@ class _GlanceHomeState extends State<GlanceHome> {
       _page = p;
       _chosen = true;
     });
+    if (p == CoverPage.quota) {
+      unawaited(_g.runtime.refreshIfStale());
+    }
     if (p == CoverPage.compose && !_startLoaded) {
       _startLoaded = true;
       unawaited(_start.load());
@@ -625,7 +637,10 @@ class _GlanceHomeState extends State<GlanceHome> {
     );
   }
 
-  void _openUsage(CoverQuota q) => Navigator.of(context).push(glanceRoute<void>('usage', (_) => _UsagePage(home: this, executorId: q.executorId)));
+  void _openUsage(CoverQuota q) {
+    unawaited(_g.runtime.refreshIfStale());
+    Navigator.of(context).push(glanceRoute<void>('usage', (_) => _UsagePage(home: this, executorId: q.executorId)));
+  }
 
   // ---------------------------------------------------------------- 新建（AG-23 / AG-24）
 

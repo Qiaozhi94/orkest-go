@@ -3,6 +3,8 @@
 // 概览 = 本机一行 + 执行器（固定顺序 Claude Code → Codex → agy → dsh → OpenCode → zcode；状态与原因、版本、额度）+ 组合表
 // （档次与来源、额度）；点执行器看详情：额度（读不出点一下看原因）、登录态、本机 / 成员用量、能力位、运行中。
 // 额度一律经 `ui/format/quota.dart`（= web `quotaOf`）。只读：重新检查、改档次、换成员会话、刷新深度都不提供（留在桌面）。
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../ui/common/list_page_row.dart';
@@ -220,10 +222,24 @@ class RuntimePage extends StatefulWidget {
   State<RuntimePage> createState() => _RuntimePageState();
 }
 
-class _RuntimePageState extends State<RuntimePage> {
+class _RuntimePageState extends State<RuntimePage> with WidgetsBindingObserver {
   RuntimeModel? _own;
 
   RuntimeModel get _model => widget.model ?? (_own ??= RuntimeModel(widget.slot));
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_model.refreshIfStale());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_model.refreshIfStale());
+    }
+  }
 
   @override
   void didUpdateWidget(RuntimePage old) {
@@ -236,6 +252,7 @@ class _RuntimePageState extends State<RuntimePage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _own?.dispose();
     super.dispose();
   }

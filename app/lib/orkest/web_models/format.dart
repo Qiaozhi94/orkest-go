@@ -78,8 +78,10 @@ final _sevenDay = RegExp(r'seven_day|weekly|7d');
 final _oneDay = RegExp(r'daily|24h|1d');
 final _generic = RegExp(r'(\d+)\s*(min|h|d)');
 
-/// web `windowName`：窗口名取规范缩写 5H / 7D / 1D…；认不出的原样大写。
+/// web `windowName`：窗口名取规范缩写 5H / 7D / 1D…；带 ` · ` 分组前缀时保留组名；认不出的原样大写。
 String windowName(String label) {
+  final sep = label.indexOf(' · ');
+  if (sep > 0) return '${label.substring(0, sep)} ${windowName(label.substring(sep + 3))}';
   final l = label.toLowerCase();
   if (_fiveHour.hasMatch(l)) return '5H';
   if (_sevenDay.hasMatch(l)) return '7D';
