@@ -76,7 +76,7 @@ String formatMegabytes(int bytes) {
 
 String _needsModelMessage(int bytes) => '本机识别模型还没下载（${formatMegabytes(bytes)}），下载后离线可用';
 const _needsKeyMessage = '云端识别要先在「设置 › 语音」里填 DeepSeek API Key';
-const _permissionMessage = '需要麦克风权限：允许后再按住说话；若选了「不再询问」，请到系统设置里为 atelier-go 打开';
+const _permissionMessage = '需要麦克风权限：允许后再按住说话；若选了「不再询问」，请到系统设置里为 Orkest Go 打开';
 const _noDefaultDictation = VoiceRefused(
   VoiceRefusal.noDictation,
   '系统听写未配置。可到「设置 › 语音」使用本机模型。',

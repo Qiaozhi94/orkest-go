@@ -86,6 +86,7 @@ class RelayTransport implements LeaseAwareTransport {
     this._accessToken,
     this._clientVersion,
     this._refreshAccessToken,
+    this._onRediscoverGateway,
     this._isCancelled,
   );
 
@@ -113,6 +114,7 @@ class RelayTransport implements LeaseAwareTransport {
     bool offerDirect = false,
     List<RemoteTransportMode>? preferredTransports,
     Future<String> Function(bool forceRefresh)? refreshAccessToken,
+    void Function()? onRediscoverGateway,
   }) async {
     if (isCancelled?.call() == true) {
       throw const RemoteTransportException('CLIENT_CLOSED', 'The connection owner closed.', retryable: false);
@@ -124,7 +126,12 @@ class RelayTransport implements LeaseAwareTransport {
     } on WebSocketException catch (error) {
       final status = error.httpStatusCode;
       throw RemoteTransportException(
-        status == 401 || status == 403 ? 'AUTH_INVALID' : 'CONNECTION_FAILED',
+        switch (status) {
+          401 => 'AUTH_INVALID',
+          403 => 'PERMISSION_DENIED',
+          429 => 'RATE_LIMITED',
+          _ => 'CONNECTION_FAILED',
+        },
         'Control WebSocket failed${status == null ? '' : ' (HTTP $status)'}.',
         retryable: status != 401 && status != 403,
       );
@@ -154,6 +161,7 @@ class RelayTransport implements LeaseAwareTransport {
       accessToken,
       clientVersion,
       refreshAccessToken,
+      onRediscoverGateway,
       isCancelled,
     );
     try {
@@ -170,7 +178,12 @@ class RelayTransport implements LeaseAwareTransport {
     }
   }
 
-  static const List<String> _relayOffered = [relayResumeCapability, 'transport.relay', 'transport.relay.attach'];
+  static const List<String> _relayOffered = [
+    relayResumeCapability,
+    'transport.relay',
+    'transport.relay.attach',
+    gatewayDiscoveryCapability,
+  ];
   static const List<String> _directOffered = [
     webRtcResumeCapability,
     relayResumeCapability,
@@ -179,6 +192,7 @@ class RelayTransport implements LeaseAwareTransport {
     'transport.turn',
     'transport.relay',
     'transport.relay.attach',
+    gatewayDiscoveryCapability,
   ];
 
   WebSocket? _socket;
@@ -186,6 +200,7 @@ class RelayTransport implements LeaseAwareTransport {
   final String _accessToken;
   final String? _clientVersion;
   final Future<String> Function(bool forceRefresh)? _refreshAccessToken;
+  final void Function()? _onRediscoverGateway;
   final bool Function()? _isCancelled;
   final String _deviceId;
   final String _hostDeviceId;
@@ -299,14 +314,7 @@ class RelayTransport implements LeaseAwareTransport {
   }
 
   void _onControlClosed(WebSocket socket) {
-    // ATELIER PATCH 17 (Atelier BUG-20261203001): dart:io reports an error on
-    // the underlying socket (connection reset, TLS failure) by ending the
-    // stream with a locally synthesized 1002 and a null reason, where browsers
-    // and `ws` report 1006. A Close frame always carries a (possibly empty)
-    // reason, so a peer's real 1002 stays a protocol error.
-    final code = socket.closeCode == WebSocketStatus.protocolError && socket.closeReason == null
-        ? WebSocketStatus.abnormalClosure
-        : socket.closeCode;
+    final code = socket.closeCode;
     final reason = socket.closeReason?.trim() ?? '';
     // Current recovery authorization failure: retire the old tunnel/ticket,
     // then let the existing carrier establish a new Noise session.
@@ -322,8 +330,18 @@ class RelayTransport implements LeaseAwareTransport {
       _recoverAuthentication();
       return;
     }
-    // dart:io reports an empty Close frame as a synthetic 1005.
-    final semantics = classifyControlClose(code == WebSocketStatus.noStatusReceived ? null : code, reason);
+    // dart:io reports an empty Close frame as a synthetic 1005, and a socket
+    // that failed under the WebSocket (Wi-Fi ↔ cellular, a reset) as its own
+    // 1002 with a null reason; a received Close frame always has a reason,
+    // maybe empty. Neither is the Server's verdict: an abnormal closure.
+    final serverCode = socket.closeReason == null || code == WebSocketStatus.noStatusReceived ? null : code;
+    final semantics = classifyControlClose(serverCode, socket.closeReason);
+    if (semantics.rediscoverGateway) {
+      // A lease can only recover on its own gateway. Retire Noise even if RTC is healthy.
+      _onRediscoverGateway?.call();
+      _fail(RemoteTransportClosed('CONNECTION_FAILED', 'Gateway rediscovery requested.', closeCode: code));
+      return;
+    }
     final semanticCode = semantics.replaced
         ? 'CONNECTION_REPLACED'
         : semantics.serverShutdown
@@ -390,17 +408,13 @@ class RelayTransport implements LeaseAwareTransport {
     }
   }
 
-  /// [ProtocolError] codes that say the two sides do not speak the same protocol.
+  /// Terminal refusals and incompatible protocol versions never recover a lease.
   static const Set<String> _incompatibleCodes = {
-    'UNSUPPORTED_VERSION',
+    ...terminalConnectCodes,
     'PROTOCOL_MISMATCH',
-    'CAPABILITY_NOT_SUPPORTED',
     'FRAME_TOO_LARGE',
     'AUTH_INVALID',
     'TOKEN_EXPIRED',
-    'DEVICE_REVOKED',
-    'CONNECTION_REPLACED',
-    'PEER_IDENTITY_MISMATCH',
   };
 
   void _handle(ControlFrame frame) {
@@ -793,6 +807,15 @@ class RelayTransport implements LeaseAwareTransport {
       _limits = const ControlFrameLimits();
       _listenControl(socket);
       _sendHello(token);
+    } on WebSocketException catch (error) {
+      if (!current()) return;
+      if (error.httpStatusCode == 403) {
+        _fail(const RemoteTransportClosed('PERMISSION_DENIED', 'Control recovery was refused.', retryable: false));
+      } else if (error.httpStatusCode == 401) {
+        _recoverAuthentication();
+      } else {
+        _controlLost(const RemoteTransportClosed('CONNECTION_FAILED', 'Control recovery unavailable.'));
+      }
     } on RemoteTransportException catch (error) {
       if (current()) {
         _controlLost(

@@ -15,6 +15,7 @@ import '../pets/pet_signals.dart';
 import '../pets/pet_state.dart';
 import 'android_features.dart';
 import 'appearance_state.dart';
+import 'locale_state.dart';
 import 'notify_state.dart';
 
 export '../notify/live_activity.dart';
@@ -25,6 +26,7 @@ final _liveTitlesProvider = Provider<Map<PetTarget, String>>((ref) => <PetTarget
 /// What the live activity shows now; null: nothing. Reads the pet's own
 /// signals, so it sees exactly what the pet sees.
 final liveActivityProvider = Provider<LiveActivity?>((ref) {
+  ref.watch(appLanguageProvider);
   final signals = ref.watch(petSignalsProvider);
   final titles = ref.watch(_liveTitlesProvider);
   learnLiveTitles(titles, signals.runs, focus: signals.focus);
@@ -43,30 +45,65 @@ final liveActivityProvider = Provider<LiveActivity?>((ref) {
 /// What `dsh/notify` is told: off with notifications or the switch, else the
 /// activity and the pet whose pictures it uses.
 final livePushProvider = Provider<LivePush>((ref) {
+  ref.watch(appLanguageProvider);
+  final os = ref.watch(operatingSystemProvider);
   final enabled = ref.watch(notifyPrefsProvider.select((p) => p.enabled && p.live));
-  if (OrkestFeatures.orkestAdditions && ref.watch(operatingSystemProvider) == 'android') {
-    if (!enabled || ref.watch(orkestTargetProvider) == null) return LivePush(enabled: enabled);
+  final accentArgb = os == 'android' ? ref.watch(accentProvider).seed.toARGB32() : null;
+  final locale = AppLocale.isEnglish ? 'en' : 'zh';
+  if (OrkestFeatures.orkestAdditions && os == 'android') {
+    if (!enabled || ref.watch(orkestTargetProvider) == null) return LivePush(enabled: enabled, accentArgb: accentArgb, locale: locale);
     final state = ref.watch(orkestLiveActivityProvider);
-    if (!state.plainDsh) return LivePush(enabled: true, activity: state.activity);
+    if (!state.plainDsh) {
+      return LivePush(
+        enabled: true,
+        activity: state.activity,
+        accentArgb: accentArgb,
+        locale: locale,
+      );
+    }
   }
+  final activity = enabled ? ref.watch(liveActivityProvider) : null;
+  final hasActiveRuns = enabled
+      ? (activity?.hasActiveRuns ?? ref.watch(petSignalsProvider.select((s) => s.runs.isNotEmpty)))
+      : false;
+  final target = activity?.target;
+  final canStop = os == 'android'
+      ? ref.watch(petStateProvider.select((s) => s.canStop && target != null && s.target == target))
+      : null;
   return LivePush(
     enabled: enabled,
     packId: ref.watch(petStateProvider.select((s) => s.packId == noPetId ? null : s.packId)),
-    activity: enabled ? ref.watch(liveActivityProvider) : null,
+    activity: activity,
+    focusChip: activity?.focusChip,
+    requestId: activity?.requestId,
+    approveLabel: activity?.approveLabel,
+    declineLabel: activity?.declineLabel,
+    hasActiveRuns: hasActiveRuns,
+    canStop: canStop,
+    accentArgb: accentArgb,
+    badgeCount: activity?.badgeCount,
+    locale: locale,
   );
 });
 
-/// What iOS draws besides the [LivePush]: the theme's accent (light, dark) and
-/// whether 停止 can work, which is when the floating pet's own stop can
-/// ([PetState.canStop]) and the card is about the pet's conversation.
-typedef IosLive = ({LivePush push, int tint, int tintDark, bool canStop});
+/// What iOS draws besides the [LivePush]: the theme's accent (light, dark),
+/// locale, and whether 停止 can work, which is when the floating pet's own stop
+/// can ([PetState.canStop]) and the card is about the pet's conversation.
+typedef IosLive = ({LivePush push, int tint, int tintDark, bool canStop, String locale});
 
 final iosLiveProvider = Provider<IosLive>((ref) {
+  ref.watch(appLanguageProvider);
   final push = ref.watch(livePushProvider);
   final accent = ref.watch(accentProvider);
   final target = push.activity?.target;
   final canStop = ref.watch(petStateProvider.select((s) => s.canStop && target != null && s.target == target));
-  return (push: push, tint: accent.seed.toARGB32(), tintDark: accent.seedDark.toARGB32(), canStop: canStop);
+  return (
+    push: push,
+    tint: accent.seed.toARGB32(),
+    tintDark: accent.seedDark.toARGB32(),
+    canStop: canStop,
+    locale: AppLocale.isEnglish ? 'en' : 'zh',
+  );
 });
 
 /// Watch it to keep the live activity fed (with the pet overlay's bridge, in
@@ -115,6 +152,12 @@ class _IosLiveSender {
       'tint': live.tint,
       'tintDark': live.tintDark,
       'canStop': live.canStop,
+      'locale': live.locale,
+      'hasActiveRuns': push.hasActiveRuns ?? activity?.hasActiveRuns ?? false,
+      'requestId': ?activity?.requestId,
+      'approveLabel': ?activity?.approveLabel,
+      'declineLabel': ?activity?.declineLabel,
+      'badgeCount': ?activity?.badgeCount,
       'labels': {'stop': l10n.liveStop, 'stale': l10n.liveStale},
       // Null says so: native keeps extras a push leaves out, so the last pet's
       // picture would otherwise stay on a pet that has none.
@@ -143,5 +186,5 @@ class _IosLiveSender {
 
 /// What the phone offers; re-read with `ref.invalidate` when the app comes back.
 final liveSystemStatusProvider = FutureProvider<LiveSystemStatus>(
-  (ref) => ref.watch(notifyChannelProvider).liveStatus(),
+  (ref) => ref.watch(notifyChannelProvider).liveStatus(fresh: true),
 );

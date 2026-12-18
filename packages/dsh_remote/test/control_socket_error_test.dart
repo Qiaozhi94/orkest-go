@@ -114,7 +114,7 @@ void main() {
     final error = await _connectError(peer, () => peer.fail(_reset));
     expect(error.code, 'CONNECTION_FAILED');
     expect(error.retryable, isTrue);
-    expect(error.message, contains('1006'));
+    expect(error.closeCode, WebSocketStatus.protocolError);
   });
 
   test('对端真发来 1002 Close 帧：仍是终止（不改协议错误的语义）', () async {

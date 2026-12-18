@@ -11,6 +11,7 @@ import 'companion/companion_always_on.dart' show companionAlwaysOnOwnerProvider;
 import 'companion/companion_residency.dart' show companionResidencyProvider;
 import 'companion/companion_state.dart' show companionPhoneSessionsBridgeProvider;
 import 'orkest/features.dart';
+import 'state/phone_operator_state.dart' show phoneOperatorBridgeProvider;
 import 'pets/pet_overlay_bridge.dart' show petOverlayBridgeProvider;
 import 'pets/pet_sheets.dart';
 import 'l10n/l10n.dart';
@@ -18,12 +19,15 @@ import 'performance/performance_state.dart';
 import 'performance/refresh_rate.dart';
 import 'remote/remote_background.dart';
 import 'state/app_info.dart';
+import 'state/exec_host_bridge_state.dart' show execHostBridgeStatusProvider;
 import 'state/appearance_state.dart';
-import 'state/live_activity_state.dart' show liveActivityBridgeProvider;
+import 'state/live_activity_state.dart' show liveActivityBridgeProvider, liveActivityProvider;
 import 'state/locale_state.dart';
 import 'state/notify_state.dart' show notifyChannelProvider;
 import 'state/star_prompt.dart' show starPromptGateProvider, starPromptProvider;
+import 'state/talk_days_state.dart' show talkDaysProvider;
 import 'state/tile_style_state.dart';
+import 'state/visit_days_state.dart' show visitDaysProvider;
 import 'ui/chat/dsh_ui/dsh_ui_model.dart' show DshUiAppAccent;
 import 'ui/chat/run_info.dart' show runActivityProvider;
 import 'ui/common/keyboard_motion.dart';
@@ -56,8 +60,8 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
   bool? _fluid;
   ThemePack? _themePack;
   Map<String, String> _loadedFonts = const {};
-  late ThemeData _light;
-  late ThemeData _dark;
+  ThemeData? _light;
+  ThemeData? _dark;
 
   /// The language last shown; a change after the first frame rebuilds the
   /// whole tree (text read through `appL10n` has no dependency to notify).
@@ -109,8 +113,10 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
   void didChangeLocales(List<Locale>? locales) {
     if (ref.read(appLanguageProvider) != AppLanguage.system) return;
     setState(() {});
-    // Android re-registers the notification channels under the new language.
-    unawaited(ref.read(notifyChannelProvider).status());
+    // Android re-registers the notification channels (including `dsh-live`) under the new language.
+    final channel = ref.read(notifyChannelProvider);
+    unawaited(channel.status());
+    unawaited(channel.refreshChannels());
   }
 
   /// Decoded pet sheets nobody pins and cached avatar stills go, as Flutter's
@@ -126,6 +132,11 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
   @override
   void didChangeAccessibilityFeatures() => setState(() {});
 
+  /// System brightness changed while the app was open: in [ThemeMode.system],
+  /// lazily build the opposite brightness theme on demand.
+  @override
+  void didChangePlatformBrightness() => setState(() {});
+
   void _themesFor(
     AppAccent accent,
     bool english,
@@ -133,46 +144,53 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
     bool instantPages,
     bool fluid,
     ThemePack? themePack,
-    Map<String, String> loadedFonts,
-  ) {
-    if (accent == _accent &&
-        english == _english &&
-        glassBlur == _glassBlur &&
-        instantPages == _instantPages &&
-        fluid == _fluid &&
-        themePack == _themePack &&
-        mapEquals(loadedFonts, _loadedFonts)) {
-      return;
+    Map<String, String> loadedFonts, {
+    required bool needDark,
+  }) {
+    final changed =
+        accent != _accent ||
+        english != _english ||
+        glassBlur != _glassBlur ||
+        instantPages != _instantPages ||
+        fluid != _fluid ||
+        themePack != _themePack ||
+        !mapEquals(loadedFonts, _loadedFonts);
+    if (changed) {
+      _accent = accent;
+      _english = english;
+      _glassBlur = glassBlur;
+      _instantPages = instantPages;
+      _fluid = fluid;
+      _themePack = themePack;
+      _loadedFonts = loadedFonts;
+      _light = null;
+      _dark = null;
+      // Plugin views that ask for `accent: "app"` follow the palette.
+      DshUiAppAccent.set(accent.seed.toARGB32());
     }
-    _accent = accent;
-    _english = english;
-    _glassBlur = glassBlur;
-    _instantPages = instantPages;
-    _fluid = fluid;
-    _themePack = themePack;
-    _loadedFonts = loadedFonts;
-    // Plugin views that ask for `accent: "app"` follow the palette.
-    DshUiAppAccent.set(accent.seed.toARGB32());
     // English UI still shows Chinese content: keep its glyphs Chinese.
     final glyphs = english ? AppLocale.zhCN : null;
-    _light = buildLightTheme(
-      accent: accent,
-      glyphLocale: glyphs,
-      glassBlur: glassBlur,
-      instantPages: instantPages,
-      fluid: fluid,
-      themePack: themePack,
-      loadedFonts: loadedFonts,
-    );
-    _dark = buildDarkTheme(
-      accent: accent,
-      glyphLocale: glyphs,
-      glassBlur: glassBlur,
-      instantPages: instantPages,
-      fluid: fluid,
-      themePack: themePack,
-      loadedFonts: loadedFonts,
-    );
+    if (needDark) {
+      _dark ??= buildDarkTheme(
+        accent: accent,
+        glyphLocale: glyphs,
+        glassBlur: glassBlur,
+        instantPages: instantPages,
+        fluid: fluid,
+        themePack: themePack,
+        loadedFonts: loadedFonts,
+      );
+    } else {
+      _light ??= buildLightTheme(
+        accent: accent,
+        glyphLocale: glyphs,
+        glassBlur: glassBlur,
+        instantPages: instantPages,
+        fluid: fluid,
+        themePack: themePack,
+        loadedFonts: loadedFonts,
+      );
+    }
   }
 
   Locale _resolveLocale() {
@@ -188,8 +206,10 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
           // Providers refresh before this build switches appL10n: redo the
-          // activity titles in the new language.
+          // activity titles and live activity strings in the new language.
           ref.invalidate(runActivityProvider);
+          ref.invalidate(liveActivityProvider);
+          unawaited(ref.read(notifyChannelProvider).refreshChannels(locale: locale.languageCode));
           _rebuildAll();
         });
       }
@@ -208,11 +228,23 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    ref.watch(companionAlwaysOnOwnerProvider);
     if (widget.home == null) ref.watch(remoteBackgroundProvider);
     // Only Android's native phone control knows her sessions.
-    if (Platform.isAndroid) ref.watch(companionPhoneSessionsBridgeProvider);
-    if (ref.watch(companionResidencyProvider).enabled) {
+    if (Platform.isAndroid) {
+      ref.watch(companionPhoneSessionsBridgeProvider);
+      ref.watch(phoneOperatorBridgeProvider);
+    }
+    if (Platform.isAndroid || Platform.operatingSystem == 'ohos') {
+      ref.listen(execHostBridgeStatusProvider, (_, _) {});
+    }
+    ref.watch(companionAlwaysOnOwnerProvider);
+    // Each day the app is opened counts for 来过的日子, from the first launch on;
+    // and the turns of 过去一年的对话 count from launch, before anything is sent.
+    if (widget.home == null) {
+      ref.listen(visitDaysProvider, (_, _) {});
+      ref.listen(talkDaysProvider, (_, _) {});
+    }
+    if (ref.watch(companionResidencyProvider.select((s) => s.enabled))) {
       ref.watch(petOverlayBridgeProvider);
     } else if (Platform.isAndroid && OrkestFeatures.orkestAdditions) {
       ref.watch(liveActivityBridgeProvider);
@@ -227,13 +259,25 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
     final locale = _resolveLocale();
     final performance = ref.watch(
       performanceDefaultsProvider.select(
-        (p) => (blur: p.blur, reduceMotion: p.reduceMotion, fluidMotion: p.fluidMotion),
+        (p) => (
+          blur: p.blur,
+          reduceMotion: p.reduceMotion,
+          fluidMotion: p.fluidMotion,
+          progressiveBlur: p.progressiveBlur,
+          textShimmer: p.textShimmer,
+          textScramble: p.textScramble,
+          dynamicToolbar: p.dynamicToolbar,
+        ),
       ),
     );
     final reduced =
         performance.reduceMotion || WidgetsBinding.instance.platformDispatcher.accessibilityFeatures.disableAnimations;
     final fluid = performance.fluidMotion && !reduced;
     FrameClock.instance.enabled = fluid;
+    final platformBrightness =
+        MediaQuery.maybePlatformBrightnessOf(context) ?? WidgetsBinding.instance.platformDispatcher.platformBrightness;
+    final needDark =
+        themeMode == ThemeMode.dark || (themeMode == ThemeMode.system && platformBrightness == Brightness.dark);
     _themesFor(
       ref.watch(accentProvider),
       locale.languageCode == 'en',
@@ -242,6 +286,7 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
       fluid,
       ref.watch(activeThemePackProvider),
       ref.watch(activeThemeFontsProvider),
+      needDark: needDark,
     );
     if (!waiting && !_settled) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _settled = true);
@@ -276,6 +321,10 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
           data: media.copyWith(disableAnimations: media.disableAnimations || performance.reduceMotion),
           child: AppMotionScope(
             fluid: fluid,
+            progressiveBlur: performance.progressiveBlur && !reduced,
+            textShimmer: performance.textShimmer && !reduced,
+            textScramble: performance.textScramble && !reduced,
+            dynamicToolbar: performance.dynamicToolbar && !reduced,
             child: ThemeRevealHost(
               child: Stack(
                 fit: StackFit.expand,

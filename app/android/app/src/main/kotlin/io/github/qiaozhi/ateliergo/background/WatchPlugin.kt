@@ -169,7 +169,7 @@ class WatchPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandle
         val p = Post(
             call.argument<String>("title") ?: "",
             call.argument<String>("body") ?: "",
-            call.argument<String>("publicText") ?: "atelier-go",
+            call.argument<String>("publicText") ?: "Orkest Go",
             call.argument<String>("link") ?: "",
             buttons,
         )

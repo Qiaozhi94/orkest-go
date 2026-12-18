@@ -10,6 +10,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../pets/pet_overlay_bridge.dart' show petOverlayBridgeProvider;
 import '../../ui/modes/mode_switch.dart' show ModeKey;
 import '../../ui/remote/remote_screen.dart';
 import '../../ui/settings/settings_extension.dart';
@@ -19,6 +20,7 @@ import '../../ui/theme/app_icons.dart';
 import '../app/boot.dart';
 import '../app/links.dart';
 import '../app/services.dart';
+import '../app/work_surface.dart';
 import '../background/watch_controller.dart';
 import '../features.dart';
 import '../state/current_host.dart';
@@ -38,7 +40,11 @@ class OrkestWorkHome extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Keep petOverlayBridgeProvider alive across Orkest <-> dsh-go surface switches so
+    // petSignalsProvider flushes on connection events rather than mid-build on remount.
+    ref.listen<void>(petOverlayBridgeProvider, (_, _) {});
     if (!OrkestFeatures.orkestAdditions) return fallback;
+    if (ref.watch(orkestWorkSurfaceProvider) != WorkSurface.orkest) return fallback;
     if (ref.watch(orkestTargetProvider) == null) return fallback;
     // 生产：等服务准备好；测试覆盖了 servicesProvider 时 boot 不会被读到。
     final ready = ref.watch(_servicesReadyProvider);

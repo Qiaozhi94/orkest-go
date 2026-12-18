@@ -5,6 +5,7 @@
 ## 底座
 
 - 2026-11-30 起，`main` 以 [ccch1mneyyy/dsh-go](https://github.com/ccch1mneyyy/dsh-go) 的 `578b0432b`（2026-11-30「Merge pull request #2260 from ccch1mneyyy/feat/haptics-sound」）为分叉起点，保留上游全部历史；之后经 `upstream` 远端定期合并。对上游文件的改动见 `ATELIER_PATCHES.md`。
+- 2026-12-17（Orkest F063）：完整合并上游 `dsh-go v2.0.0`（`1d00824ab`），保留完整上游提交历史；补丁 10 与补丁 17 已由上游吸收退役。
 - 上游以 AGPL-3.0 发布（`LICENSE`）；第三方组件见 `THIRD_PARTY_NOTICES.md`；品牌与吉祥物素材的条件见 `ASSETS.md`（本仓的处理见 `ATELIER_PATCHES.md` 补丁 2）。复用的上游文件保留其版权头。
 
 ## 分叉前的 atelier-go

@@ -73,6 +73,7 @@ const _inTheApk = <LicenseEntry>[
   LicenseEntryWithLineBreaks(<String>['Bouncy Castle'], _bouncyCastle),
   LicenseEntryWithLineBreaks(<String>['XZ for Java'], _xzForJava0bsd),
   LicenseEntryWithLineBreaks(<String>['AndroidX WebKit'], _androidxWebkitNotice + _apache2),
+  LicenseEntryWithLineBreaks(<String>['AndroidX Media3'], _androidxMedia3Notice + _apache2),
   LicenseEntryWithLineBreaks(<String>['ONNX Runtime'], _onnxRuntimeMit),
   // Speech models bundled as assets (app/android/app/src/main/assets/speech).
   LicenseEntryWithLineBreaks(<String>['Silero VAD'], _sileroMit),
@@ -97,6 +98,7 @@ const _iconsAndData = <LicenseEntry>[
   LicenseEntryWithLineBreaks(<String>['Phosphor Icons'], _phosphorMit),
   LicenseEntryWithLineBreaks(<String>['Material Icons'], _materialIconsNotice + _apache2),
   LicenseEntryWithLineBreaks(<String>['discourse-emojis'], _discourseEmojisMit),
+  LicenseEntryWithLineBreaks(<String>['Lobe Icons'], _lobeIconsMit),
 ];
 
 const _harmonyRuntimeNotice = '''
@@ -128,7 +130,7 @@ SOFTWARE.
 ''';
 const _nodeMit =
     '''
-Node.js 24.22.1
+Node.js 24.22.3 (Android) / 24.22.1 (iOS, HarmonyOS)
 Copyright Node.js contributors. All rights reserved.
 
 $_mitTerms
@@ -341,6 +343,16 @@ Licensed under the Apache License 2.0:
 
 ''';
 
+/// AndroidX Media3 (`androidx.media3:media3-exoplayer`): the launch screen's and the wallpaper's
+/// clips.
+const _androidxMedia3Notice = '''
+AndroidX Media3
+Copyright The Android Open Source Project
+
+Licensed under the Apache License 2.0:
+
+''';
+
 /// Material Icons: the launcher shortcut and quick settings tile glyphs.
 const _materialIconsNotice = '''
 Material Icons (https://github.com/google/material-design-icons)
@@ -356,6 +368,17 @@ const _phosphorMit = '''
 MIT License
 
 Copyright (c) 2023 Phosphor Icons
+
+$_mitTerms''';
+
+/// Lobe Icons: the external agents' marks (`assets/agents/`), from `@lobehub/icons-static-png`.
+const _lobeIconsMit = '''
+Lobe Icons 2.13.0 (https://github.com/lobehub/lobe-icons), the agent marks in assets/agents.
+The marks are their owners' trademarks.
+
+MIT License
+
+Copyright (c) 2023 LobeHub
 
 $_mitTerms''';
 

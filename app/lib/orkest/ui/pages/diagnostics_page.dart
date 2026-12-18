@@ -54,7 +54,7 @@ class DiagnosticsPage extends ConsumerWidget {
               subtitle: '脱敏后存成 JSON 文件',
               onTap: () async {
                 final text = diagnosticsBundle(slot, appVersion: appVersion, buildCommit: buildCommit);
-                final where = await services.exporter.save('atelier-go-diagnostics-${DateTime.now().millisecondsSinceEpoch}.json', text);
+                final where = await services.exporter.save('orkest-go-diagnostics-${DateTime.now().millisecondsSinceEpoch}.json', text);
                 if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('诊断包已脱敏并保存：$where')));
               },
             ),

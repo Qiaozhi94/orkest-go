@@ -16,7 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 enum AppMode {
   work, companion, tavern;
 
-  bool get available => this != tavern || OrkestFeatures.localEngine;
+  bool get available => this != tavern || OrkestFeatures.tavern;
 }
 
 class AppModeState {

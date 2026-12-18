@@ -24,7 +24,7 @@ import '../orkest/features.dart';
 final workshopOriginProvider = Provider<Uri?>((ref) {
   // ATELIER PATCH（补丁 6，R-012 U1–U9）：创意工坊关闭——没有工坊地址时上游自己隐藏全部入口。
   if (!OrkestFeatures.workshop) return null;
-  const configured = String.fromEnvironment('DSH_WORKSHOP_ORIGIN', defaultValue: 'https://go.dshtui.com');
+  const configured = String.fromEnvironment('DSH_WORKSHOP_ORIGIN', defaultValue: 'https://go.chimneys.ai');
   if (configured.isEmpty) return null;
   final parsed = Uri.tryParse(configured);
   if (parsed == null) workshopInvalid('workshop_untrusted_origin');

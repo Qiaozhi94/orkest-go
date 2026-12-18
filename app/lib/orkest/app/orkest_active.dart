@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../features.dart';
 import '../state/current_host.dart';
 import 'boot.dart' show orkestTargetProvider;
+import 'work_surface.dart';
 
 /// 挂着 Orkest 时，外来分享 / 打开的文件 / 「新对话」快捷方式不进 dsh-go 的输入框，改为提示这一句。
 const orkestComposeUnavailableMessage = '连着 Orkest Host 时没有 dsh 对话页：切到本机或只有 dsh 的主机后再试';
@@ -20,6 +21,7 @@ class OrkestModeActive extends Notifier<bool> {
   @override
   bool build() {
     if (!OrkestFeatures.orkestAdditions) return false;
+    if (ref.watch(orkestWorkSurfaceProvider) != WorkSurface.orkest) return false;
     if (ref.watch(orkestTargetProvider) == null) return false;
     final CurrentHost current;
     try {

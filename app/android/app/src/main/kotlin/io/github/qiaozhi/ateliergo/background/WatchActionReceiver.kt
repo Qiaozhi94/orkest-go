@@ -18,7 +18,7 @@ class WatchActionReceiver : BroadcastReceiver() {
         val button = intent.getStringExtra(Notices.EXTRA_BUTTON) ?: return
         if (intent.getStringExtra(Notices.EXTRA_TOKEN) != Notices.token) {
             // 上一个进程发的通知：按钮已经接不上了。
-            Toast.makeText(context, "请打开 atelier-go 处理", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "请打开 Orkest Go 处理", Toast.LENGTH_SHORT).show()
             return
         }
         val unlocked = !context.getSystemService(KeyguardManager::class.java).isKeyguardLocked
@@ -27,7 +27,7 @@ class WatchActionReceiver : BroadcastReceiver() {
             return
         }
         if (!WatchPlugin.dispatchAction(tag, button, unlocked)) {
-            Toast.makeText(context, "请打开 atelier-go 处理", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "请打开 Orkest Go 处理", Toast.LENGTH_SHORT).show()
         }
     }
 }

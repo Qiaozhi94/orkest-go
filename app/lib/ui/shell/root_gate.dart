@@ -5,12 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../diagnostics/automatic_diagnostics.dart';
+import '../../diagnostics/diagnostics_publish.dart';
 import '../../l10n/l10n.dart';
 import '../../launch/launch_state.dart';
 import '../../launch/startup_trace.dart';
+import '../../orkest/features.dart';
+import '../../orkest/local_engine.dart';
 import '../../runtime/local_footprint.dart';
-import '../../diagnostics/diagnostics_publish.dart';
-import '../../diagnostics/automatic_diagnostics.dart';
 import '../../runtime/runtime_bridge.dart';
 import '../../runtime/runtime_state.dart';
 import '../../share_code/guest_fs.dart';
@@ -22,6 +24,7 @@ import '../../state/notify_state.dart';
 import '../../state/ohos_linux_state.dart';
 import '../../state/onboarding_state.dart';
 import '../../state/settings_state.dart';
+import '../../state/ui_mode_state.dart';
 import '../../ui_config/ui_skill.dart';
 import '../../usage/usage_stats.dart';
 import '../common/usage_privacy_notice.dart';
@@ -32,24 +35,8 @@ import '../theme/theme.dart';
 import '../web/mode_home.dart';
 import 'brand_mark.dart';
 import 'usage_upgrade_notice.dart';
-import '../../orkest/features.dart';
-import '../../orkest/local_engine.dart';
 
 /// Where a launch should start, given what is installed and configured.
-///
-/// - First run on this phone, set up while the runtime unpacked
-///   ([OnboardingPrefs.setupStep]) and not over yet → back to that page; the
-///   connection page only while nothing is connected, the waiting page only
-///   while the runtime is not there.
-/// - Runtime mid-install → setup, which carries on.
-/// - The app runs without the runtime ([OnboardingPrefs.localDeclined]: a
-///   remote host instead, or uninstalled) → home.
-/// - Runtime outdated → setup, which upgrades it.
-/// - Runtime missing → setup, which first asks 本机 or 远程主机 (welcome
-///   first on a truly fresh install).
-/// - Runtime ready but nothing to talk to (no DeepSeek key, no custom provider
-///   on the local engine), and the user never chose "稍后设置" → key entry.
-/// - Otherwise → home (`null`).
 OnboardingStep? initialOnboardingStep({
   required RuntimeStatus status,
   required bool hasApiKey,
@@ -62,12 +49,21 @@ OnboardingStep? initialOnboardingStep({
     RuntimePhase.error => !installedCurrent,
     _ => false,
   };
+  final freshWelcome =
+      needsRuntime && !prefs.localDeclined && prefs.setupStep == null && runtimeStepAsks(status) && !prefs.welcomeSeen;
+  if (freshWelcome) return OnboardingStep.welcome;
+  if (OrkestFeatures.officialChannelsNotice &&
+      !prefs.officialChannelsSeen &&
+      status.phase != RuntimePhase.installing) {
+    return OnboardingStep.officialChannels;
+  }
   // Only a first install (nothing older to upgrade) that was not given up for
   // a remote host.
   if (prefs.setupStep case final resume?
       when !prefs.localDeclined && (installedCurrent || status.installedVersion == null)) {
     final connected = hasApiKey || hasCustomProvider || prefs.keySkipped;
     return switch (resume) {
+      SetupStep.slim => OrkestFeatures.slimModeOnboarding ? OnboardingStep.slim : OnboardingStep.appearance,
       SetupStep.appearance => OnboardingStep.appearance,
       SetupStep.access => OnboardingStep.access,
       SetupStep.connect when !connected => OnboardingStep.apiKey,
@@ -79,9 +75,7 @@ OnboardingStep? initialOnboardingStep({
     if (status.phase == RuntimePhase.installing) return OnboardingStep.runtime;
     // Runs without it (also after leaving a failed upgrade for a remote host).
     if (prefs.localDeclined) return null;
-    // An upgrade (an older rootfs exists) skips the welcome and the choice.
-    if (!runtimeStepAsks(status)) return OnboardingStep.runtime;
-    return prefs.welcomeSeen ? OnboardingStep.runtime : OnboardingStep.welcome;
+    return OnboardingStep.runtime;
   }
   if (!hasApiKey && !hasCustomProvider && !prefs.keySkipped) return OnboardingStep.apiKey;
   return null;
@@ -127,8 +121,7 @@ class _RootGateState extends ConsumerState<RootGate> {
   /// The host list is open over the setup step.
   bool _pickingRemote = false;
 
-  /// First run on this phone, setting up while the runtime unpacks
-  /// (docs/design/onboarding-parallel-setup.md).
+  /// First run on this phone, setting up while the runtime unpacks.
   bool _beside = false;
 
   /// The engine was asked to start for it, once.
@@ -143,6 +136,26 @@ class _RootGateState extends ConsumerState<RootGate> {
       _setupUsage = null;
     }
     setState(() => _step = step);
+  }
+
+  void _afterOfficialChannels() {
+    unawaited(_prefs.markOfficialChannelsSeen());
+    final settings = ref.read(settingsProvider);
+    final status = ref.read(localRuntimeProvider).status;
+    final prefs = ref.read(onboardingPrefsProvider).copyWith(officialChannelsSeen: true);
+    _chooseRuntime = runtimeStepAsks(status);
+    final next = initialOnboardingStep(
+      status: status,
+      hasApiKey: settings.hasApiKey,
+      hasCustomProvider: settings.customProviderIds.isNotEmpty,
+      prefs: prefs,
+    );
+    if (_chooseRuntime && next != null) ref.read(localFootprintProvider);
+    if (next == null) {
+      ref.read(launchNoticeShownProvider.notifier).set(true);
+    }
+    _goTo(next);
+    if (prefs.setupStep != null) _resumeBeside(prefs.setupStep, status);
   }
 
   void _afterRuntime() {
@@ -190,10 +203,19 @@ class _RootGateState extends ConsumerState<RootGate> {
     unawaited(ref.read(localEngineEnabledProvider.notifier).set(true));
     _observeSetup(UsageOperation.onboardingLocal);
     _beside = true;
-    unawaited(_prefs.setSetupStep(SetupStep.appearance));
+    final firstStep = OrkestFeatures.slimModeOnboarding ? SetupStep.slim : SetupStep.appearance;
+    unawaited(_prefs.setSetupStep(firstStep));
     _startUnpack();
-    _goTo(OnboardingStep.appearance);
+    _goTo(OrkestFeatures.slimModeOnboarding ? OnboardingStep.slim : OnboardingStep.appearance);
     unawaited(showUsagePrivacyNotice(context, platform: ref.read(operatingSystemProvider)));
+  }
+
+  /// Past 要精简一点吗: on with the setup beside the unpack, or home from a
+  /// remote host.
+  void _afterSlim() {
+    if (!_beside) return _goTo(null);
+    unawaited(_prefs.setSetupStep(SetupStep.appearance));
+    _goTo(OnboardingStep.appearance);
   }
 
   void _afterAppearance() {
@@ -239,6 +261,8 @@ class _RootGateState extends ConsumerState<RootGate> {
   /// without one returns to the choice.
   Future<void> _useRemote() async {
     if (_pickingRemote) return;
+    // Picked on first run's choice: 要精简一点吗 follows, as it does for 本机.
+    final fromChoice = _chooseRuntime && !_beside && _step == OnboardingStep.runtime;
     _pickingRemote = true;
     _observeSetup(UsageOperation.onboardingRemote);
     try {
@@ -257,18 +281,18 @@ class _RootGateState extends ConsumerState<RootGate> {
     // notifications once the channels exist, before the first reply lands.
     unawaited(ref.read(notifyChannelProvider).status().then<void>((_) {}, onError: (_) {}));
     _autoStartDone = true;
-    _goTo(null);
+    _goTo(fromChoice && OrkestFeatures.slimModeOnboarding ? OnboardingStep.slim : null);
   }
 
   /// 「和角色聊天」: 酒馆 talks to the model itself, so it needs neither the
-  /// runtime nor a key before the first message (it asks then). The app runs
-  /// without the runtime, as on a remote host, until 工作 installs it; every
-  /// launch opens in 酒馆 until the person picks another mode.
+  /// runtime nor a key before the first message (it asks then).
   void _chooseTavern() {
+    if (!OrkestFeatures.tavern) return;
     _observeSetup(UsageOperation.onboardingTavern);
     if (_beside) _leaveBeside();
     unawaited(ref.read(appModeProvider.notifier).setStartup(AppMode.tavern));
     unawaited(_prefs.setLocalDeclined(true));
+    unawaited(ref.read(notifyChannelProvider).status().then<void>((_) {}, onError: (_) {}));
     _autoStartDone = true;
     _goTo(null);
   }
@@ -307,13 +331,15 @@ class _RootGateState extends ConsumerState<RootGate> {
     }
   }
 
-  /// Back to first run's set-up-beside-the-unpack after the app went away:
-  /// an unpack that died with the process starts again (from scratch, as
-  /// Android always does); one that is done gets the engine going.
+  /// Back to first run's set-up-beside-the-unpack after the app went away.
   void _resumeBeside(SetupStep? saved, RuntimeStatus status) {
     if (saved == null) return;
     _beside = switch (_step) {
-      OnboardingStep.appearance || OnboardingStep.access || OnboardingStep.apiKey || OnboardingStep.finishing => true,
+      OnboardingStep.slim ||
+      OnboardingStep.appearance ||
+      OnboardingStep.access ||
+      OnboardingStep.apiKey ||
+      OnboardingStep.finishing => true,
       _ => false,
     };
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -343,7 +369,7 @@ class _RootGateState extends ConsumerState<RootGate> {
           StartupTrace.mark('first page');
           final launch = LaunchController.active.value;
           if (launch == null) return StartupTrace.finished();
-          launch.ready(waitsForEngine: false);
+          launch.ready();
         });
       }
       final active = ref.watch(activeHostProvider);
@@ -360,6 +386,9 @@ class _RootGateState extends ConsumerState<RootGate> {
     final settings = ref.watch(settingsProvider);
     final runtime = ref.watch(localRuntimeProvider.select((s) => (status: s.status, loaded: s.loaded)));
     final prefs = ref.watch(onboardingPrefsProvider);
+    // Pre-warm the stored UI mode (native / web) alongside settings & runtime
+    // so ModeHome does not flash an extra blank AppBackdrop after _Splash.
+    final uiModeLoaded = widget.home != null || ref.watch(uiModeProvider.select((m) => m.loaded));
     // The last host comes back while the splash shows, so a phone without
     // the runtime doesn't open on 本机 for a frame before its remote host.
     ref.read(activeHostProvider);
@@ -404,22 +433,32 @@ class _RootGateState extends ConsumerState<RootGate> {
     if (runtime.status.phase == RuntimePhase.running) _publishDiagnostics();
 
     final Widget child;
-    if (!settings.loaded || !runtime.loaded || !prefs.loaded) {
-      StartupTrace.mark('waiting: settings ${settings.loaded}, engine ${runtime.loaded}, setup ${prefs.loaded}');
+    final pendingStep = _decided
+        ? _step
+        : (settings.loaded && runtime.loaded && prefs.loaded
+              ? initialOnboardingStep(
+                  status: runtime.status,
+                  hasApiKey: settings.hasApiKey,
+                  hasCustomProvider: settings.customProviderIds.isNotEmpty,
+                  prefs: prefs,
+                )
+              : null);
+    final waitingUiMode = pendingStep == null && !uiModeLoaded;
+    if (!settings.loaded || !runtime.loaded || !prefs.loaded || waitingUiMode) {
+      StartupTrace.mark(
+        'waiting: settings ${settings.loaded}, engine ${runtime.loaded}, setup ${prefs.loaded}, uiMode $uiModeLoaded',
+      );
       child = const _Splash();
     } else {
       if (!_decided) {
         _decided = true;
-        _step = initialOnboardingStep(
-          status: runtime.status,
-          hasApiKey: settings.hasApiKey,
-          hasCustomProvider: settings.customProviderIds.isNotEmpty,
-          prefs: prefs,
-        );
+        _step = pendingStep;
         _chooseRuntime = runtimeStepAsks(runtime.status);
         // The choice shows what installing costs: read it before it opens.
         if (_chooseRuntime && _step != null) ref.read(localFootprintProvider);
-        _resumeBeside(prefs.setupStep, runtime.status);
+        if (_step != OnboardingStep.officialChannels) {
+          _resumeBeside(prefs.setupStep, runtime.status);
+        }
       }
       if (_step case final step?) {
         child = OnboardingFlow(
@@ -427,7 +466,8 @@ class _RootGateState extends ConsumerState<RootGate> {
           chooseRuntime: _chooseRuntime,
           beside: _beside,
           onLocal: _chooseRuntime ? _chooseLocal : null,
-          onTavern: _chooseRuntime ? _chooseTavern : null,
+          onTavern: _chooseRuntime && OrkestFeatures.tavern ? _chooseTavern : null,
+          onSlimDone: _afterSlim,
           onAppearanceDone: _afterAppearance,
           onAccessDone: _afterAccess,
           onFinished: _afterFinishing,
@@ -435,8 +475,14 @@ class _RootGateState extends ConsumerState<RootGate> {
           onWelcomeDone: () {
             unawaited(ref.read(onboardingPrefsProvider.notifier).markWelcomeSeen());
             _chooseRuntime = runtimeStepAsks(ref.read(localRuntimeProvider).status);
-            _goTo(OnboardingStep.runtime);
+            final seen = ref.read(onboardingPrefsProvider).officialChannelsSeen;
+            _goTo(
+              !seen && OrkestFeatures.officialChannelsNotice
+                  ? OnboardingStep.officialChannels
+                  : OnboardingStep.runtime,
+            );
           },
+          onOfficialChannelsDone: _afterOfficialChannels,
           onRuntimeDone: _afterRuntime,
           onKeyDone: _afterKey,
         );
@@ -450,14 +496,13 @@ class _RootGateState extends ConsumerState<RootGate> {
       }
     }
     if (child is! _Splash && !_launchReady) {
-      // 启动画面: the first page is up. A warm start's launch screen goes now; a cold start of
-      // this phone's engine finishes its motion first (or goes when the engine is up).
+      // 启动画面: the first page is up. The launch screen goes once its motion has played its round.
       _launchReady = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         StartupTrace.mark('first page');
         final launch = LaunchController.active.value;
         if (launch == null) return StartupTrace.finished();
-        launch.ready(waitsForEngine: ref.read(activeHostProvider).isLocal);
+        launch.ready();
       });
     }
     return AnimatedSwitcher(

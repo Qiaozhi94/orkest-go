@@ -3,6 +3,7 @@
     <string name="phone_prompt_approval_title">Orkest Go · Approval</string>
     <string name="phone_prompt_review_title">Orkest Go · Review needed</string>
     <string name="phone_prompt_native_title">Orkest Go · Phone control</string>
+    <string name="phone_confirm_plan_apps">Allow Orkest Go to operate these apps during this task?\n%1$s</string>
     <string name="phone_prompt_handoff_title">Orkest Go · Your turn</string>
     <string name="phone_prompt_allow_once">Allow once</string>
     <string name="phone_prompt_allow_app">Allow this turn</string>

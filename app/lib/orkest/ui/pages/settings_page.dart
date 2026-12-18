@@ -73,7 +73,7 @@ class SettingsPage extends ConsumerWidget {
           const SettingsTile(
             key: Key('version'),
             title: '版本',
-            subtitle: 'atelier-go $appVersion · 构建 $buildCommit\n升级：App 自动从自家发布入口（xa）取新版，或电脑上 adb install -r（同一签名覆盖安装）',
+            subtitle: 'Orkest Go $appVersion · 构建 $buildCommit\n升级：App 自动从自家发布入口（xa）取新版，或电脑上 adb install -r（同一签名覆盖安装）',
           ),
           SettingsTile(
             title: '诊断',

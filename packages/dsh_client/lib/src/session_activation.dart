@@ -6,17 +6,8 @@ import 'carrier.dart';
 import 'client_inventory_api.dart';
 import 'models.dart';
 import 'mux.dart';
-import 'plugins_api.dart';
+import 'plugins_api.dart' show compareSemver;
 import 'session_api.dart';
-
-// ATELIER PATCH 10（F052 T040 / F044 T057）：交互激活的 Host 版本闸按语义版本判 ≥ 0.2.2（含 0.2.2-* 预发布）。
-// 上游只认 0.2.2-alpha.2 / 0.2.2-rc.1 两个字面值，Atelier 钉的 dsh 0.2.2-rc.5 上激活会静默变成被动。
-
-/// Whether a Host release supports interaction activation: SemVer 0.2.2 or
-/// later, prereleases of 0.2.2 included (`0.2.2-alpha.2`, `0.2.2-rc.5`, …).
-/// Missing or unparsable versions are unsupported (activation stays passive).
-bool isActivationRelease(String? version) =>
-    version != null && isExactSemver(version) && compareSemver(version, '0.2.2-0') >= 0;
 
 final _releaseChecks = Expando<_ActivationGeneration>('activationRelease');
 final _epochActivations = Expando<_EpochActivation>('epochActivation');
@@ -34,13 +25,13 @@ class _EpochActivation {
 
 /// Opt-in interaction activation without replacing a conversation's data stream.
 extension SessionActivationApi on DshClient {
-  /// Ask the audited Host to activate the Session observed by [epoch].
+  /// Ask a Host supporting background activation to activate the Session observed by [epoch].
   ///
   /// The primary follow stays open. Only a short auxiliary follow asks for
   /// activation; its snapshot is consumed here and never forwarded to callers.
   /// True means the Host accepted the opening, not that background promotion
-  /// has finished. Unknown releases are passive. One successful request is
-  /// remembered per primary epoch; concurrent requests share the same opening.
+  /// has finished. Missing or invalid release versions stay passive. One successful
+  /// request is remembered per primary epoch; concurrent requests share the same opening.
   /// A failed opening may be retried by a later explicit interaction.
   Future<bool> activateSessionForInteraction(
     String sessionId, {
@@ -117,7 +108,8 @@ extension SessionActivationApi on DshClient {
       }
       return identical(mux.generation, generation) &&
           mux.state == DshConnectionState.connected &&
-          isActivationRelease(version);
+          version != null &&
+          compareSemver(version, '0.2.2-alpha.2') >= 0;
     } on Object {
       // Negative and unknown results are cached only for this generation.
       return false;

@@ -10,8 +10,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
+import '../../orkest/app/work_surface.dart';
+import '../../orkest/features.dart';
 import '../../state/app_mode_state.dart';
+import '../../state/slim_mode_state.dart';
+import '../../state/ui_mode_state.dart';
 import '../common/app_sheet.dart';
 import '../common/sheet_title_bar.dart';
 import '../companion/companion_page.dart';
@@ -38,12 +43,17 @@ void openAppMode(BuildContext context, AppMode mode) {
   final navigator = Navigator.of(context);
   final closing = navigator.canPop();
   navigator.popUntil((route) => route.isFirst);
-  if (mode == AppMode.work) return;
+  if (mode == AppMode.work) {
+    feelAppMode(mode);
+    return;
+  }
   // The wave pictures the page under it as it starts: let the sheet and any page leave first.
   final settle = closing ? AppMotion.of(context, AppMotion.emphasized) : Duration.zero;
   unawaited(
     Future<void>.delayed(settle, () {
       if (!navigator.mounted) return;
+      // The swell under the wave's wind-up, the beat as it sets off.
+      feelAppMode(mode);
       unawaited(
         navigator.push(
           DistortionWaveRoute<void>(
@@ -57,6 +67,14 @@ void openAppMode(BuildContext context, AppMode mode) {
     }),
   );
 }
+
+/// 声音与触感 for arriving in [mode]: a swell over the switch's wind-up, then each mode its own
+/// beat — 工作 crisp, 伙伴小屋 a heartbeat, 酒馆 a mug set down on wood (lib/feel/feel_patterns.dart).
+void feelAppMode(AppMode mode) => switch (mode) {
+  AppMode.work => Feel.moment(Haptic.modeWork, Cue.modeWork),
+  AppMode.companion => Feel.moment(Haptic.modeCompanion, Cue.modeCompanion),
+  AppMode.tavern => Feel.moment(Haptic.modeTavern, Cue.modeTavern),
+};
 
 String appModeLabel(L10n l10n, AppMode mode) => switch (mode) {
   AppMode.work => l10n.modeWork,
@@ -88,6 +106,8 @@ class ModeSheet extends ConsumerWidget {
     final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
     final startup = ref.watch(appModeProvider.select((s) => s.startup));
+    // 精简模式 leaves out the modes put away; a launch into one of them opens 工作.
+    final modes = ref.watch(slimModeProvider.select((s) => s.modes));
     String subtitle(AppMode mode) => switch (mode) {
       AppMode.work => l10n.modeWorkSubtitle,
       AppMode.companion => l10n.companionEntrySubtitle,
@@ -100,41 +120,150 @@ class ModeSheet extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SheetTitleBar(l10n.modeSheetTitle),
-          SheetGroup(
-            margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
-            children: [
-              for (final mode in AppMode.values)
-                if (mode.available) Semantics(
-                  key: ValueKey('mode-row-${mode.name}'),
-                  selected: mode == current,
-                  inMutuallyExclusiveGroup: true,
-                  child: SettingsTile(
-                    icon: appModeIcon(mode),
-                    tinted: false,
-                    title: appModeLabel(l10n, mode),
-                    subtitle: subtitle(mode),
-                    onTap: () => mode == current ? Navigator.of(context).pop() : onOpen(mode),
-                    trailing: mode == current
-                        ? Icon(AppIcons.selected, size: 20, color: scheme.primary)
-                        : const SizedBox(width: 20),
+          // A short landscape window: the groups scroll under the title.
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (OrkestFeatures.orkestAdditions)
+                    // F063 三入口：Orkest 工作台 / dsh-go 原生 / 伙伴小屋（无酒馆）
+                    Builder(
+                      builder: (context) {
+                        final surface = ref.watch(orkestWorkSurfaceProvider);
+                        final orkestSelected = current == AppMode.work && surface == WorkSurface.orkest;
+                        final dshGoSelected = current == AppMode.work && surface == WorkSurface.dshGo;
+                        final companionSelected = current == AppMode.companion;
+                        return SheetGroup(
+                          margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
+                          children: [
+                            Semantics(
+                              key: const ValueKey('mode-row-orkest'),
+                              selected: orkestSelected,
+                              inMutuallyExclusiveGroup: true,
+                              child: SettingsTile(
+                                icon: AppIcons.chat,
+                                tinted: false,
+                                title: 'Orkest 工作台',
+                                subtitle: '任务、Room 协作与审批收件箱',
+                                onTap: () {
+                                  ref.read(orkestWorkSurfaceProvider.notifier).select(WorkSurface.orkest);
+                                  if (current == AppMode.work) {
+                                    Navigator.of(context).pop();
+                                  } else {
+                                    onOpen(AppMode.work);
+                                  }
+                                },
+                                trailing: orkestSelected
+                                    ? Icon(AppIcons.selected, size: 20, color: scheme.primary)
+                                    : const SizedBox(width: 20),
+                              ),
+                            ),
+                            Semantics(
+                              key: const ValueKey('mode-row-dsh-go'),
+                              selected: dshGoSelected,
+                              inMutuallyExclusiveGroup: true,
+                              child: SettingsTile(
+                                icon: AppIcons.terminal,
+                                tinted: false,
+                                title: 'dsh-go 原生',
+                                subtitle: '原版会话与多 Agent 后端切换',
+                                onTap: () {
+                                  ref.read(orkestWorkSurfaceProvider.notifier).select(WorkSurface.dshGo);
+                                  if (current == AppMode.work) {
+                                    Navigator.of(context).pop();
+                                  } else {
+                                    onOpen(AppMode.work);
+                                  }
+                                },
+                                trailing: dshGoSelected
+                                    ? Icon(AppIcons.selected, size: 20, color: scheme.primary)
+                                    : const SizedBox(width: 20),
+                              ),
+                            ),
+                            Semantics(
+                              key: const ValueKey('mode-row-companion'),
+                              selected: companionSelected,
+                              inMutuallyExclusiveGroup: true,
+                              child: SettingsTile(
+                                icon: appModeIcon(AppMode.companion),
+                                tinted: false,
+                                title: appModeLabel(l10n, AppMode.companion),
+                                subtitle: subtitle(AppMode.companion),
+                                onTap: () => companionSelected ? Navigator.of(context).pop() : onOpen(AppMode.companion),
+                                trailing: companionSelected
+                                    ? Icon(AppIcons.selected, size: 20, color: scheme.primary)
+                                    : const SizedBox(width: 20),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    )
+                  else
+                    SheetGroup(
+                      margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
+                      children: [
+                        for (final mode in modes)
+                          if (mode.available)
+                            Semantics(
+                              key: ValueKey('mode-row-${mode.name}'),
+                              selected: mode == current,
+                              inMutuallyExclusiveGroup: true,
+                              child: SettingsTile(
+                                icon: appModeIcon(mode),
+                                tinted: false,
+                                title: appModeLabel(l10n, mode),
+                                subtitle: subtitle(mode),
+                                onTap: () => mode == current ? Navigator.of(context).pop() : onOpen(mode),
+                                trailing: mode == current
+                                    ? Icon(AppIcons.selected, size: 20, color: scheme.primary)
+                                    : const SizedBox(width: 20),
+                              ),
+                            ),
+                      ],
+                    ),
+                  // 网页界面 is how the home looks rather than a fourth mode: one row
+                  // under them, so the drawer needs no key of its own for it.
+                  if (OrkestFeatures.dshWeb)
+                    SheetGroup(
+                      margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
+                      children: [
+                        SettingsTile(
+                          key: const ValueKey('mode-web'),
+                          icon: AppIcons.web,
+                          tinted: false,
+                          title: l10n.webSwitchToWeb,
+                          subtitle: l10n.hubInterfaceWebHint,
+                          onTap: () {
+                            Navigator.of(context).popUntil((route) => route.isFirst);
+                            unawaited(ref.read(uiModeProvider.notifier).set(UiMode.web));
+                          },
+                        ),
+                      ],
+                    ),
+                  SheetGroup(
+                    margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
+                    children: [
+                      SettingsSegmentTile<AppMode>(
+                        key: const ValueKey('mode-startup'),
+                        title: l10n.modeStartup,
+                        tinted: false,
+                        segments: [for (final mode in modes) if (mode.available) PillSegment(mode, appModeShortLabel(l10n, mode))],
+                        selected: modes.contains(startup) && startup.available ? startup : AppMode.work,
+                        // 工作 stands in for a mode put away: tapping it makes it the choice.
+                        onReselect: modes.contains(startup) && startup.available
+                            ? null
+                            : (m) => unawaited(ref.read(appModeProvider.notifier).setStartup(m)),
+                        onChanged: (mode) => unawaited(ref.read(appModeProvider.notifier).setStartup(mode)),
+                      ),
+                    ],
                   ),
-                ),
-            ],
-          ),
-          SheetGroup(
-            margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
-            children: [
-              SettingsSegmentTile<AppMode>(
-                key: const ValueKey('mode-startup'),
-                title: l10n.modeStartup,
-                tinted: false,
-                segments: [for (final mode in AppMode.values) if (mode.available) PillSegment(mode, appModeShortLabel(l10n, mode))],
-                selected: startup,
-                onChanged: (mode) => unawaited(ref.read(appModeProvider.notifier).setStartup(mode)),
+                  const SizedBox(height: 4),
+                ],
               ),
-            ],
+            ),
           ),
-          const SizedBox(height: 4),
         ],
       ),
     );
@@ -148,7 +277,7 @@ String appModeShortLabel(L10n l10n, AppMode mode) => switch (mode) {
   AppMode.tavern => l10n.tavernTitle,
 };
 
-/// The drawer's key to 模式, beside 网页模式.
+/// The drawer's key to 模式 (and from there to 网页界面).
 class ModeKey extends StatelessWidget {
   const ModeKey({super.key, this.current = AppMode.work, this.size = 36, this.tier = GlassTier.pill});
 
@@ -194,8 +323,12 @@ class _ModeLaunchState extends ConsumerState<ModeLaunch> {
     final mode = ref.watch(appModeProvider);
     final launched = ref.watch(modeLaunchedProvider);
     if (launched) return widget.child;
-    if (!mode.loaded) return const AppBackdrop(child: SizedBox.expand());
-    if (mode.startup == AppMode.work) {
+    // 精简模式 too, so nothing put away shows for a frame.
+    final slim = ref.watch(slimModeProvider);
+    if (!mode.loaded || !slim.loaded) return const AppBackdrop(child: SizedBox.expand());
+    // A mode put away opens 工作 instead (the choice stays for when it is back).
+    final startup = slim.showsMode(mode.startup) ? mode.startup : AppMode.work;
+    if (startup == AppMode.work) {
       WidgetsBinding.instance.addPostFrameCallback((_) => ref.read(modeLaunchedProvider.notifier).mark());
       return widget.child;
     }
@@ -204,8 +337,8 @@ class _ModeLaunchState extends ConsumerState<ModeLaunch> {
       unawaited(
         Navigator.of(context).push(
           _InstantRoute<void>(
-            settings: RouteSettings(name: '$_modeRoutePrefix${mode.startup.name}'),
-            builder: (_) => appModePage(mode.startup),
+            settings: RouteSettings(name: '$_modeRoutePrefix${startup.name}'),
+            builder: (_) => appModePage(startup),
           ),
         ),
       );
