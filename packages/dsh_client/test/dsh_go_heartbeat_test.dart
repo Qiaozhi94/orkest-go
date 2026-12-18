@@ -40,7 +40,12 @@ void main() {
       await h.controlPingRoundTrip();
       clock.elapse(const Duration(seconds: 5));
       await h.drainProbeIfSent();
-      clock.elapse(const Duration(seconds: 29));
+      const controlInterval = Duration(seconds: 25);
+      final controlTimers = clock.count(controlInterval);
+      clock.elapse(const Duration(seconds: 20)); // The second control ping is due at 50 s.
+      // ATELIER PATCH: Wait for the pong to rearm the ping timer before closing the socket.
+      await clock.whenCount(controlInterval, controlTimers + 2).timeout(_watchdog);
+      clock.elapse(const Duration(seconds: 9));
       expect(h.stream.link, DshGoLink.open);
 
       clock.elapse(const Duration(seconds: 1));
